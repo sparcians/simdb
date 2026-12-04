@@ -181,7 +181,7 @@ class SummaryViews(wx.Panel):
         self.Layout()
 
     class SearchResult:
-        def __init__(self, widget: SummaryViews, elem_path: str, value_handler: DefaultStaticText):
+        def __init__(self, widget: None, elem_path: str, value_handler: DefaultStaticText):
             self.widget = widget
             self.elem_path = elem_path
             self.value_handler = value_handler

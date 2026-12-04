@@ -1049,7 +1049,7 @@ class SchedulingLinesWidget(wx.Panel):
         widget_container.LaunchSchedulingLinesViewer()
 
     class SearchResult:
-        def __init__(self, widget: SchedulingLinesWidget, elem_path: str, nvps: dict, row: int, col: int, caption: str = ''):
+        def __init__(self, widget: None, elem_path: str, nvps: dict, row: int, col: int, caption: str = ''):
             self.widget = widget
             self.nvps = nvps
             self.row = row
