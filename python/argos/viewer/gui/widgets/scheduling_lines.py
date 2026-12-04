@@ -964,7 +964,7 @@ class SchedulingLinesWidget(wx.Panel):
         if found:
             elem_path, annos = found
             nvps = [(k, v) for k, v in annos if k != 'DID' or self.show_did]
-            ShowSearchMenu(self.grid, self.frame, elem_path, nvps)
+            ShowSearchMenu(self.grid, self.frame, nvps)
         else:
             ShowDisabledSearchMenu(self.grid, 'There is no struct data in this cell to search for.')
 

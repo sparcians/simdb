@@ -2,7 +2,7 @@ import wx
 from collections import OrderedDict
 
 
-def ShowSearchMenu(window, frame, elem_path, nvps, clicked_field=None):
+def ShowSearchMenu(window, frame, nvps, clicked_field=None):
     """Pops up a context menu with a 'Search' submenu that has one entry per name/value
     pair of a struct. Picking an entry searches for that single field/value in elem_path.
     If clicked_field is given, its entry is also shown first, followed by a separator."""
@@ -19,7 +19,7 @@ def ShowSearchMenu(window, frame, elem_path, nvps, clicked_field=None):
         item = search_menu.Append(wx.ID_ANY, label)
 
         def RunSearch(event):
-            frame.RunSearch(OrderedDict([(name, value)]), elem_path)
+            frame.RunSearch(OrderedDict([(name, value)]))
 
         search_menu.Bind(wx.EVT_MENU, RunSearch, item)
 

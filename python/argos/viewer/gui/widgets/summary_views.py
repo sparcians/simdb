@@ -360,7 +360,7 @@ class SummaryGrid(wx.Panel):
                 self.UnsetToolTip()
 
         def __OnContextMenu(self, evt):
-            ShowSearchMenu(self, self.frame, self.elem_path, self.nvps)
+            ShowSearchMenu(self, self.frame, self.nvps)
 
         def SetSearchMatch(self, matches: bool):
             self.SetBackgroundColour(wx.Colour(255, 255, 0) if matches else wx.WHITE)
