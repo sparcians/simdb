@@ -159,7 +159,7 @@ class SchedulingLinesWidget(wx.Panel):
             return
 
         self.show_grid_lines = show_grid_lines
-        if self.grid:
+        if hasattr(self, 'grid') and self.grid:
             self.grid.EnableGridLines(show_grid_lines)
 
     def ApplyViewSettings(self, settings):
