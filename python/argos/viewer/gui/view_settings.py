@@ -14,6 +14,7 @@ class ViewSettings:
         self._dirty_reasons = set()
         self._read_only = read_only
         self._tick_overridden = False
+        self._scheduling_lines_user_settings = {}
 
         # Undo/redo is a linear history of settings yamls plus a pointer ("_undo_index")
         # into that history representing the currently-applied state. Undo/redo move the
@@ -461,7 +462,8 @@ class ViewSettings:
             'DataRetriever': self._frame.data_retriever.GetCurrentUserSettings(),
             'Inspector': self._frame.inspector.GetCurrentUserSettings(),
             'WidgetRenderer': self._frame.widget_renderer.GetCurrentUserSettings(),
-            'Frame': self._frame.GetCurrentUserSettings()
+            'Frame': self._frame.GetCurrentUserSettings(),
+            'SchedulingLinesWidget': self.__GetSchedulingLinesWidgetUserSettings()
         }
 
         with open(settings_file, 'w') as fout:
@@ -489,11 +491,36 @@ class ViewSettings:
                 self._frame.widget_renderer.ApplyUserSettings(settings['WidgetRenderer'])
                 # Not in settings files written by older versions, so don't require it.
                 self._frame.ApplyUserSettings(settings.get('Frame', {}))
+                self.__ApplySchedulingLinesWidgetUserSettings(settings.get('SchedulingLinesWidget', {}))
                 self._tick_overridden = True
         except Exception as ex:
             print (f"Error loading user settings. Deleting settings file. Error: '{ex}'")
             os.remove(settings_file)
             self.__ResetDefaultViewSettings()
+
+    def __GetSchedulingLinesWidgetUserSettings(self):
+        # Gather user settings from all currently visible SchedulingLinesWidget instances
+        # We only need to store the settings once since they apply globally to the widget type
+        canvas_grid = self._frame.inspector.GetCanvasGrid(0)
+        if not canvas_grid:
+            return {}
+
+        for container in canvas_grid.GetWidgetContainers():
+            widget = container.GetWidget()
+            if widget and hasattr(widget, 'GetCurrentUserSettings'):
+                from viewer.gui.widgets.scheduling_lines import SchedulingLinesWidget
+                if isinstance(widget, SchedulingLinesWidget):
+                    return widget.GetCurrentUserSettings()
+
+        return {}
+
+    def __ApplySchedulingLinesWidgetUserSettings(self, settings):
+        # Store the settings globally so they can be applied to new SchedulingLinesWidgets
+        self._scheduling_lines_user_settings = settings
+
+    def GetSchedulingLinesWidgetUserSettings(self):
+        # This can be called by SchedulingLinesWidget instances to get the saved user settings
+        return getattr(self, '_scheduling_lines_user_settings', {})
 
     def __AskToSaveChangesToCurrentView(self, prompt):
         dlg = SaveViewFileDlg(prompt=prompt, reasons=self._dirty_reasons)

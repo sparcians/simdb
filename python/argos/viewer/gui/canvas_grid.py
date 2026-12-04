@@ -367,6 +367,7 @@ class WidgetContainer(wx.Panel):
             show_did = self._widget.show_did
             minimize_grid_cells = self._widget.minimize_grid_cells
             use_rel_cyc_labels = self._widget.use_rel_cyc_labels
+            show_grid_lines = self._widget.show_grid_lines
             initial_captions = self._widget.caption_mgr.GetCustomCaptions()
         else:
             elem_paths = []
@@ -378,11 +379,12 @@ class WidgetContainer(wx.Panel):
             show_did = SchedulingLinesWidget.DEFAULT_SHOW_DID
             minimize_grid_cells = SchedulingLinesWidget.DEFAULT_MINIMIZE_GRID_CELLS
             use_rel_cyc_labels = SchedulingLinesWidget.DEFAULT_USE_REL_CYC_LABELS
+            show_grid_lines = SchedulingLinesWidget.DEFAULT_SHOW_GRID_LINES
             initial_captions = {}
 
         dlg = SchedulingLinesEditDlg(
             self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
-            initial_captions, minimize_grid_cells, use_rel_cyc_labels
+            initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines
         )
         result = dlg.ShowModal()
         if result == wx.ID_OK:
@@ -395,8 +397,9 @@ class WidgetContainer(wx.Panel):
             show_did = dlg.show_did
             minimize_grid_cells = dlg.minimize_grid_cells
             use_rel_cyc_labels = dlg.use_rel_cyc_labels
+            show_grid_lines = dlg.show_grid_lines
             if len(elem_paths) > 0:
-                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels)
+                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines)
                 widget.caption_mgr.SetCustomCaptions(dlg.GetCustomCaptions())
                 widget.UpdateWidgetData(regenerate_grid=True)
                 self.SetWidget(widget)

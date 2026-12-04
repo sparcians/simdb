@@ -14,6 +14,7 @@ class SchedulingLinesWidget(wx.Panel):
     DEFAULT_SHOW_DID = False
     DEFAULT_MINIMIZE_GRID_CELLS = False
     DEFAULT_USE_REL_CYC_LABELS = False
+    DEFAULT_SHOW_GRID_LINES = False
 
     # Extra blank row appended below the real data rows, inside the grid's own
     # scrollable area. Some platforms/themes intercept mouse-motion events near
@@ -29,7 +30,7 @@ class SchedulingLinesWidget(wx.Panel):
     def __init__(self, parent, frame, elem_paths=None, num_samples_before=DEFAULT_TICKS_BEFORE, num_samples_after=DEFAULT_TICKS_AFTER,
                  show_details=DEFAULT_SHOW_DETAILS, hide_empty_rows=DEFAULT_HIDE_EMPTY_ROWS, enable_tooltips=DEFAULT_ENABLE_TOOLTIPS,
                  show_did=DEFAULT_SHOW_DID, minimize_grid_cells=DEFAULT_MINIMIZE_GRID_CELLS,
-                 use_rel_cyc_labels=DEFAULT_USE_REL_CYC_LABELS):
+                 use_rel_cyc_labels=DEFAULT_USE_REL_CYC_LABELS, show_grid_lines=DEFAULT_SHOW_GRID_LINES):
         super().__init__(parent)
         self.frame = frame
         self.num_samples_before = num_samples_before
@@ -40,6 +41,14 @@ class SchedulingLinesWidget(wx.Panel):
         self.show_did = show_did
         self.minimize_grid_cells = minimize_grid_cells
         self.use_rel_cyc_labels = use_rel_cyc_labels
+        self.show_grid_lines = show_grid_lines
+
+        # Apply global user settings if not explicitly set (i.e., if using default)
+        if show_grid_lines == self.DEFAULT_SHOW_GRID_LINES:
+            user_settings = self.frame.view_settings.GetSchedulingLinesWidgetUserSettings()
+            if user_settings:
+                self.ApplyUserSettings(user_settings)
+
         self.caption_mgr = CaptionManager(frame.simhier)
         self.tracked_annos = {}
         self.grid = None
@@ -140,7 +149,18 @@ class SchedulingLinesWidget(wx.Panel):
         return settings
     
     def GetCurrentUserSettings(self):
-        return {}
+        return {
+            'show_grid_lines': self.show_grid_lines
+        }
+
+    def ApplyUserSettings(self, settings):
+        show_grid_lines = settings.get('show_grid_lines', self.DEFAULT_SHOW_GRID_LINES)
+        if self.show_grid_lines == show_grid_lines:
+            return
+
+        self.show_grid_lines = show_grid_lines
+        if self.grid:
+            self.grid.EnableGridLines(show_grid_lines)
 
     def ApplyViewSettings(self, settings):
         custom_captions = settings.get('custom_captions', {})
@@ -427,7 +447,7 @@ class SchedulingLinesWidget(wx.Panel):
                              font_size_offset=font_size_offset)
             self.grid.Bind(wx.grid.EVT_GRID_CELL_RIGHT_CLICK, self.__OnGridCellRightClick)
             self.grid.GetGridWindow().Bind(wx.EVT_MOTION, self.__OnGridMouseMotion)
-            self.grid.EnableGridLines(False)
+            self.grid.EnableGridLines(self.show_grid_lines)
             self.grid.SetLabelBackgroundColour('white')
             self.grid.UsePaddingEverywhere(not self.minimize_grid_cells)
 
