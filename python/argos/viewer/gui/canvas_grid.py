@@ -381,13 +381,18 @@ class WidgetContainer(wx.Panel):
             minimize_grid_cells = SchedulingLinesWidget.DEFAULT_MINIMIZE_GRID_CELLS
             use_rel_cyc_labels = SchedulingLinesWidget.DEFAULT_USE_REL_CYC_LABELS
             show_grid_lines = SchedulingLinesWidget.DEFAULT_SHOW_GRID_LINES
-            grid_line_color = SchedulingLinesWidget.DEFAULT_GRID_LINE_COLOR
+            grid_line_color = SchedulingLinesWidget.GetDefaultGridLineColor()
             initial_captions = {}
 
         dlg = SchedulingLinesEditDlg(
             self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
             initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines
         )
+        
+        # Set initial grid_line_color on dialog from existing widget
+        if isinstance(self._widget, SchedulingLinesWidget):
+            dlg._grid_line_color = self._widget.grid_line_color
+
         result = dlg.ShowModal()
         if result == wx.ID_OK:
             elem_paths = dlg.GetSelectedElemPaths()
@@ -400,6 +405,7 @@ class WidgetContainer(wx.Panel):
             minimize_grid_cells = dlg.minimize_grid_cells
             use_rel_cyc_labels = dlg.use_rel_cyc_labels
             show_grid_lines = dlg.show_grid_lines
+            grid_line_color = dlg.grid_line_color
 
             # If only user settings changed (show_grid_lines, grid_line_color), apply without dirtying
             if isinstance(self._widget, SchedulingLinesWidget):
@@ -419,9 +425,9 @@ class WidgetContainer(wx.Panel):
                     use_rel_cyc_labels != widget.use_rel_cyc_labels
                 )
                 
-                if not layout_params_changed and show_grid_lines != old_show_grid_lines:
-                    # Only show_grid_lines changed, apply without dirtying
-                    widget.ApplyUserSettings({'show_grid_lines': show_grid_lines, 'grid_line_color': widget.grid_line_color})
+                if not layout_params_changed and (show_grid_lines != old_show_grid_lines or grid_line_color != old_grid_line_color):
+                    # Only user settings changed, apply without dirtying
+                    widget.ApplyUserSettings({'show_grid_lines': show_grid_lines, 'grid_line_color': grid_line_color})
                     self.frame.view_settings.SaveUserSettings()
                     return
 

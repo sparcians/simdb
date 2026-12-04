@@ -16,6 +16,14 @@ class SchedulingLinesWidget(wx.Panel):
     DEFAULT_USE_REL_CYC_LABELS = False
     DEFAULT_SHOW_GRID_LINES = False
 
+    @staticmethod
+    def GetDefaultGridLineColor():
+        """Returns the system default grid line color."""
+        sys_color = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRIDLINES)
+        return (sys_color.red, sys_color.green, sys_color.blue)
+    
+    DEFAULT_GRID_LINE_COLOR = None  # Will be computed dynamically
+
     # Extra blank row appended below the real data rows, inside the grid's own
     # scrollable area. Some platforms/themes intercept mouse-motion events near
     # the bottom edge of a grid that needs horizontal (but not vertical)
@@ -30,7 +38,8 @@ class SchedulingLinesWidget(wx.Panel):
     def __init__(self, parent, frame, elem_paths=None, num_samples_before=DEFAULT_TICKS_BEFORE, num_samples_after=DEFAULT_TICKS_AFTER,
                  show_details=DEFAULT_SHOW_DETAILS, hide_empty_rows=DEFAULT_HIDE_EMPTY_ROWS, enable_tooltips=DEFAULT_ENABLE_TOOLTIPS,
                  show_did=DEFAULT_SHOW_DID, minimize_grid_cells=DEFAULT_MINIMIZE_GRID_CELLS,
-                 use_rel_cyc_labels=DEFAULT_USE_REL_CYC_LABELS, show_grid_lines=DEFAULT_SHOW_GRID_LINES):
+                 use_rel_cyc_labels=DEFAULT_USE_REL_CYC_LABELS, show_grid_lines=DEFAULT_SHOW_GRID_LINES,
+                 grid_line_color=None):
         super().__init__(parent)
         self.frame = frame
         self.num_samples_before = num_samples_before
@@ -42,7 +51,11 @@ class SchedulingLinesWidget(wx.Panel):
         self.minimize_grid_cells = minimize_grid_cells
         self.use_rel_cyc_labels = use_rel_cyc_labels
         self.show_grid_lines = show_grid_lines
-        self.grid_line_color = (0,0,0)
+        
+        # Use system default if no color provided
+        if grid_line_color is None:
+            grid_line_color = self.GetDefaultGridLineColor()
+        self.grid_line_color = tuple(grid_line_color) if grid_line_color else self.GetDefaultGridLineColor()
 
         self.caption_mgr = CaptionManager(frame.simhier)
         self.tracked_annos = {}
@@ -151,17 +164,25 @@ class SchedulingLinesWidget(wx.Panel):
     
     def GetCurrentUserSettings(self):
         return {
-            'show_grid_lines': self.show_grid_lines
+            'show_grid_lines': self.show_grid_lines,
+            'grid_line_color': self.grid_line_color
         }
 
     def ApplyUserSettings(self, settings):
         show_grid_lines = settings.get('show_grid_lines', self.DEFAULT_SHOW_GRID_LINES)
-        if self.show_grid_lines == show_grid_lines:
+        grid_line_color = tuple(settings.get('grid_line_color', self.GetDefaultGridLineColor()))
+        
+        grid_lines_changed = self.show_grid_lines != show_grid_lines
+        color_changed = self.grid_line_color != grid_line_color
+        
+        if not (grid_lines_changed or color_changed):
             return
 
         self.show_grid_lines = show_grid_lines
+        self.grid_line_color = grid_line_color
         if hasattr(self, 'grid') and self.grid:
             self.grid.EnableGridLines(show_grid_lines)
+            self.grid.SetGridLineColour(self.grid_line_color)
 
     def ApplyViewSettings(self, settings):
         custom_captions = settings.get('custom_captions', {})
@@ -449,6 +470,7 @@ class SchedulingLinesWidget(wx.Panel):
             self.grid.Bind(wx.grid.EVT_GRID_CELL_RIGHT_CLICK, self.__OnGridCellRightClick)
             self.grid.GetGridWindow().Bind(wx.EVT_MOTION, self.__OnGridMouseMotion)
             self.grid.EnableGridLines(self.show_grid_lines)
+            self.grid.SetGridLineColour(self.grid_line_color)
             self.grid.SetLabelBackgroundColour('white')
             self.grid.UsePaddingEverywhere(not self.minimize_grid_cells)
 

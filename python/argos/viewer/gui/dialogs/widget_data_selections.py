@@ -949,6 +949,9 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
     ):
         self._num_samples_before = num_samples_before
         self._num_samples_after = num_samples_after
+        # Use wxPython's system default grid line color
+        sys_color = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRIDLINES)
+        self._grid_line_color = (sys_color.red, sys_color.green, sys_color.blue)
         chkboxes = [
             (self.SHOW_DETAILS_LABEL, show_details),
             (self.HIDE_EMPTY_ROWS_LABEL, hide_empty_rows),
@@ -966,6 +969,7 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         self.ok_btn.Bind(wx.EVT_BUTTON, self.__OnOk)
 
     def _BuildSettingsArea(self, sizer):
+        # Add num samples spinners first
         assert 1 <= self._num_samples_before <= 200
         info_ticks_before = wx.StaticText(self, label='Num samples before current cycle:')
         self._spin_ticks_before = wx.SpinCtrl(
@@ -981,24 +985,38 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         gb_sizer = wx.GridBagSizer(vgap=10, hgap=12)
         gb_sizer.Add(info_ticks_before, pos=(0, 0), flag=wx.ALIGN_CENTER_VERTICAL)
         gb_sizer.Add(self._spin_ticks_before, pos=(0, 1), flag=wx.EXPAND)
-
         gb_sizer.Add(info_ticks_after, pos=(1, 0), flag=wx.ALIGN_CENTER_VERTICAL)
         gb_sizer.Add(self._spin_ticks_after, pos=(1, 1), flag=wx.EXPAND)
 
         sizer.Add(gb_sizer, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 5)
+        sizer.AddSpacer(10)
 
+        # Add parent's checkboxes (includes "Show grid lines")
         WidgetDataSelectionsDlg._BuildSettingsArea(self, sizer)
 
-        edit_captions_btn = wx.Button(self, label='Edit Captions')
+        # Add color picker button
+        self._grid_color_btn = wx.Button(self, label='Grid line color')
+        self._grid_color_btn.Bind(wx.EVT_BUTTON, self.__OnChooseGridLineColor)
+        sizer.Add(self._grid_color_btn, 0, wx.TOP | wx.LEFT, 5)
+
+        # Add edit captions button
+        edit_captions_btn = wx.Button(self, label='Edit captions')
         edit_captions_btn.Bind(wx.EVT_BUTTON, self.__OnEditCaptions)
-        sizer.AddSpacer(5)
-        sizer.Add(edit_captions_btn, 0, wx.LEFT, 5)
+        sizer.Add(edit_captions_btn, 0, wx.TOP | wx.LEFT, 5)
 
     def __OnEditCaptions(self, evt):
         dlg = CaptionsEditDlg(self, self.GetCustomCaptions())
         if dlg.ShowModal() == wx.ID_OK:
             self._SetCustomCaptions(dlg.GetCustomCaptions())
         dlg.Destroy()
+
+    def __OnChooseGridLineColor(self, evt):
+        colour = wx.Colour(*self._grid_line_color)
+        with wx.ColourDialog(self, wx.ColourData()) as colour_dlg:
+            colour_dlg.GetColourData().SetColour(colour)
+            if colour_dlg.ShowModal() == wx.ID_OK:
+                colour = colour_dlg.GetColourData().GetColour()
+                self._grid_line_color = (colour.red, colour.green, colour.blue)
 
     def _OnWidgetCheckbox(self, label, checked):
         pass
@@ -1051,6 +1069,10 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
     @property
     def show_grid_lines(self):
         return self.GetSettingCheckbox(self.SHOW_GRID_LINES_LABEL)
+
+    @property
+    def grid_line_color(self):
+        return self._grid_line_color
 
     def __UpdateButtonStates(self, *args):
         WidgetDataSelectionsDlg.__UpdateButtonStates(self, *args)
