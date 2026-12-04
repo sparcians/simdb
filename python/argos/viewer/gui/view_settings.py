@@ -501,16 +501,9 @@ class ViewSettings:
     def __GetSchedulingLinesWidgetUserSettings(self):
         # Gather user settings from all currently visible SchedulingLinesWidget instances
         # We only need to store the settings once since they apply globally to the widget type
-        canvas_grid = self._frame.inspector.GetCanvasGrid(0)
-        if not canvas_grid:
-            return {}
-
-        for container in canvas_grid.GetWidgetContainers():
-            widget = container.GetWidget()
-            if widget and hasattr(widget, 'GetCurrentUserSettings'):
-                from viewer.gui.widgets.scheduling_lines import SchedulingLinesWidget
-                if isinstance(widget, SchedulingLinesWidget):
-                    return widget.GetCurrentUserSettings()
+        sched_lines_widgets = self._frame.inspector.GetAllSchedulingLinesWidgets()
+        if sched_lines_widgets:
+            return sched_lines_widgets[0].GetCurrentUserSettings()
 
         return {}
 

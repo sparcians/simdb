@@ -70,12 +70,17 @@ class DataInspector(wx.aui.AuiNotebook):
         return self.tabs[tab_idx].GetWidgetContainers()
 
     def HasSchedulingLinesWidget(self):
-        return any(
-            isinstance(container.GetWidget(), SchedulingLinesWidget)
-            for tab in self.tabs
-            for container in tab.GetWidgetContainers()
-        )
+        return len(self.GetAllSchedulingLinesWidgets()) > 0
     
+    def GetAllSchedulingLinesWidgets(self):
+        widgets = []
+        for tab in self.tabs:
+            for container in tab.GetWidgetContainers():
+                widget = container.GetWidget()
+                if isinstance(widget, SchedulingLinesWidget):
+                    widgets.append(widget)
+        return widgets
+
     def ResetCurrentTab(self):
         tab_idx = self.__SelectedTabIndex()
         if tab_idx is None:
