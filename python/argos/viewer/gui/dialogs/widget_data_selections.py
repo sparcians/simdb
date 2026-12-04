@@ -1059,7 +1059,7 @@ SCHEDULING_LINES_HELP = """This widget gives a bird's-eye view of collected data
 
 You can show between 1 and 200 cycles before/after the current cycle, but the total before+after is capped at 250.
 
-The checkboxes are use to toggle the following:
+The checkboxes are used to toggle the following:
 
 - "Show detailed queue packets"
   * When checked, the data's expanded annotations at the current cycle will be displayed in the far right column.
@@ -1075,6 +1075,12 @@ The checkboxes are use to toggle the following:
 
 - "Minimize grid cells"
   * When checked, smaller fonts and smaller padding will be used to render the grid.
+
+- "Use relative cycle labels"
+  * When checked, the cycle labels in the grid will be shown relative to the current cycle rather than as absolute cycle numbers.
+
+- "Show grid lines"
+  * When checked, grid lines will be displayed in the widget, making it easier to distinguish individual cells.
 
 By default, the data captions in the far left column will be the full path e.g. "top.cpu.core0.decode.fetch_queue[3]", but you can edit the caption in this dialog. Replace the "Caption" with "Fetch Queue" to use shorter captions like "Fetch Queue[3]". Let's walk through a full example:
 

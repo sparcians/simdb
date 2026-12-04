@@ -42,12 +42,7 @@ class SchedulingLinesWidget(wx.Panel):
         self.minimize_grid_cells = minimize_grid_cells
         self.use_rel_cyc_labels = use_rel_cyc_labels
         self.show_grid_lines = show_grid_lines
-
-        # Apply global user settings if not explicitly set (i.e., if using default)
-        if show_grid_lines == self.DEFAULT_SHOW_GRID_LINES:
-            user_settings = self.frame.view_settings.GetSchedulingLinesWidgetUserSettings()
-            if user_settings:
-                self.ApplyUserSettings(user_settings)
+        self.grid_line_color = (0,0,0)
 
         self.caption_mgr = CaptionManager(frame.simhier)
         self.tracked_annos = {}
@@ -79,6 +74,12 @@ class SchedulingLinesWidget(wx.Panel):
 
         if elem_paths:
             self.SetElements(elem_paths)
+
+        # Apply global user settings if not explicitly set (i.e., if using default)
+        if show_grid_lines == self.DEFAULT_SHOW_GRID_LINES:
+            user_settings = self.frame.view_settings.GetSchedulingLinesWidgetUserSettings()
+            if user_settings:
+                self.ApplyUserSettings(user_settings)
 
     @staticmethod
     def GetRootDataTypeName(frame, elem_path):
