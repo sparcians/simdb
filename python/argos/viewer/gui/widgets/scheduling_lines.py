@@ -39,7 +39,7 @@ class SchedulingLinesWidget(wx.Panel):
                  show_details=DEFAULT_SHOW_DETAILS, hide_empty_rows=DEFAULT_HIDE_EMPTY_ROWS, enable_tooltips=DEFAULT_ENABLE_TOOLTIPS,
                  show_did=DEFAULT_SHOW_DID, minimize_grid_cells=DEFAULT_MINIMIZE_GRID_CELLS,
                  use_rel_cyc_labels=DEFAULT_USE_REL_CYC_LABELS, show_grid_lines=DEFAULT_SHOW_GRID_LINES,
-                 grid_line_color=None, show_all_overrides=None):
+                 grid_line_color=None, show_all_overrides=None, reverse_bins_paths=None):
         super().__init__(parent)
         self.frame = frame
         self.num_samples_before = num_samples_before
@@ -49,6 +49,8 @@ class SchedulingLinesWidget(wx.Panel):
         # Per-element overrides of hide_empty_rows: elem_path -> True to show all
         # bins, False to hide never-filled bins. Elements not listed follow the global setting.
         self.show_all_overrides = dict(show_all_overrides or {})
+        # Elements whose bins are listed in ascending order instead of the default descending order
+        self.reverse_bins_paths = sorted(reverse_bins_paths or [])
         self.enable_tooltips = enable_tooltips
         self.show_did = show_did
         self.minimize_grid_cells = minimize_grid_cells
@@ -159,6 +161,7 @@ class SchedulingLinesWidget(wx.Panel):
         settings['show_detailed_queue_packets'] = self.show_detailed_queue_packets
         settings['hide_empty_rows'] = self.hide_empty_rows
         settings['show_all_overrides'] = dict(self.show_all_overrides)
+        settings['reverse_bins_paths'] = list(self.reverse_bins_paths)
         settings['enable_tooltips'] = self.enable_tooltips
         settings['show_did'] = self.show_did
         settings['minimize_grid_cells'] = self.minimize_grid_cells
@@ -197,6 +200,7 @@ class SchedulingLinesWidget(wx.Panel):
                 self.show_detailed_queue_packets != settings['show_detailed_queue_packets'] or \
                 self.hide_empty_rows != settings['hide_empty_rows'] or \
                 self.show_all_overrides != settings.get('show_all_overrides', {}) or \
+                self.reverse_bins_paths != sorted(settings.get('reverse_bins_paths', [])) or \
                 self.enable_tooltips != settings['enable_tooltips'] or \
                 self.show_did != settings['show_did'] or \
                 self.minimize_grid_cells != settings['minimize_grid_cells'] or \
@@ -213,6 +217,7 @@ class SchedulingLinesWidget(wx.Panel):
         self.show_detailed_queue_packets = settings['show_detailed_queue_packets']
         self.hide_empty_rows = settings['hide_empty_rows']
         self.show_all_overrides = dict(settings.get('show_all_overrides', {}))
+        self.reverse_bins_paths = sorted(settings.get('reverse_bins_paths', []))
         self.enable_tooltips = settings['enable_tooltips']
         self.show_did = settings['show_did']
         self.minimize_grid_cells = settings['minimize_grid_cells']
@@ -945,7 +950,7 @@ class SchedulingLinesWidget(wx.Panel):
         if not bin_indices:
             return [{'kind': 'no_data'}]
 
-        return [{'kind': 'bin', 'bin': bin_idx} for bin_idx in sorted(bin_indices, reverse=True)]
+        return [{'kind': 'bin', 'bin': bin_idx} for bin_idx in sorted(bin_indices, reverse=elem_path not in self.reverse_bins_paths)]
 
     def __BuildUncollectedLayout(self, elem_path):
         # The path was never collected, so only bins marked "<fixed>" are shown
@@ -954,7 +959,7 @@ class SchedulingLinesWidget(wx.Panel):
         if not fixed_bins:
             return [{'kind': 'bad_path'}]
 
-        return [{'kind': 'bad_path', 'bin': bin_idx} for bin_idx in sorted(fixed_bins, reverse=True)]
+        return [{'kind': 'bad_path', 'bin': bin_idx} for bin_idx in sorted(fixed_bins, reverse=elem_path not in self.reverse_bins_paths)]
 
     def __IsSegmentHidden(self, elem_path, segment):
         if 'bin' not in segment:

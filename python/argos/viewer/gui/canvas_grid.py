@@ -371,6 +371,7 @@ class WidgetContainer(wx.Panel):
             grid_line_color = self._widget.grid_line_color
             initial_captions = self._widget.caption_mgr.GetCustomCaptions()
             show_all_overrides = self._widget.show_all_overrides
+            reverse_bins_paths = self._widget.reverse_bins_paths
         else:
             elem_paths = []
             num_samples_before = SchedulingLinesWidget.DEFAULT_TICKS_BEFORE
@@ -385,11 +386,12 @@ class WidgetContainer(wx.Panel):
             grid_line_color = SchedulingLinesWidget.GetDefaultGridLineColor()
             initial_captions = {}
             show_all_overrides = {}
+            reverse_bins_paths = []
 
         dlg = SchedulingLinesEditDlg(
             self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
             initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines,
-            show_all_overrides,
+            show_all_overrides, reverse_bins_paths,
         )
         
         # Set initial grid_line_color on dialog from existing widget
@@ -410,6 +412,7 @@ class WidgetContainer(wx.Panel):
             show_grid_lines = dlg.show_grid_lines
             grid_line_color = dlg.grid_line_color
             show_all_overrides = dlg.show_all_overrides
+            reverse_bins_paths = dlg.reverse_bins_paths
 
             # If only user settings changed (show_grid_lines, grid_line_color), apply without dirtying
             if isinstance(self._widget, SchedulingLinesWidget):
@@ -424,6 +427,7 @@ class WidgetContainer(wx.Panel):
                     show_details != widget.show_detailed_queue_packets or
                     hide_empty_rows != widget.hide_empty_rows or
                     show_all_overrides != widget.show_all_overrides or
+                    reverse_bins_paths != widget.reverse_bins_paths or
                     enable_tooltips != widget.enable_tooltips or
                     show_did != widget.show_did or
                     minimize_grid_cells != widget.minimize_grid_cells or
@@ -438,7 +442,7 @@ class WidgetContainer(wx.Panel):
 
             # Layout parameters changed, need to recreate widget
             if len(elem_paths) > 0:
-                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color, show_all_overrides)
+                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color, show_all_overrides, reverse_bins_paths)
                 widget.caption_mgr.SetCustomCaptions(dlg.GetCustomCaptions())
                 widget.UpdateWidgetData(regenerate_grid=True)
                 self.SetWidget(widget)
