@@ -1,7 +1,6 @@
 import wx, copy
 from viewer.gui.copy_path_menu import BindCopyPathMenu
 from viewer.gui.dialogs.widget_data_selections import QueueUtilizEditDlg
-from viewer.gui.view_settings import DirtyReasons
 from viewer.gui.widgets.scheduling_lines import CaptionManager
 from viewer.gui.widgets.static_text import DefaultStaticText
 from viewer.gui.font_settings import FontRole
@@ -82,7 +81,7 @@ class QueueUtilizWidget(wx.Panel):
         self.show_full_paths = show_full_paths
         self.__LayoutComponents()
         self.UpdateWidgetData()
-        self.frame.view_settings.SetDirty(reason=DirtyReasons.QueueUtilizDispQueueChanged)
+        self.frame.view_settings.SetDirty()
 
         wx.CallAfter(self.UpdateWidgetData)
 

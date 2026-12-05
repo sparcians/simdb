@@ -3,7 +3,6 @@ from collections import OrderedDict
 from viewer.model.data_deserializers import StructDeserializer
 from viewer.gui.copy_path_menu import BindCopyPathMenu
 from viewer.gui.search_menu import ShowSearchMenu
-from viewer.gui.view_settings import DirtyReasons
 from viewer.gui.dialogs.widget_data_selections import SummaryViewsEditDlg
 from viewer.gui.widgets.scheduling_lines import CaptionManager
 from viewer.gui.widgets.static_text import DefaultStaticText
@@ -71,7 +70,7 @@ class SummaryViews(wx.Panel):
         self.show_full_paths = show_full_paths
         self.show_did = show_did
 
-        self.frame.view_settings.SetDirty(reason=DirtyReasons.SummaryViewsWidgetChanged)
+        self.frame.view_settings.SetDirty()
         self.__Refresh()
 
     def AddElement(self, elem_path):

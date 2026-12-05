@@ -2,7 +2,6 @@ import wx, copy, re, os
 from collections import OrderedDict
 from viewer.gui.copy_path_menu import ShowCopyPathMenu
 from viewer.gui.search_menu import ShowSearchMenu, ShowDisabledSearchMenu
-from viewer.gui.view_settings import DirtyReasons
 from viewer.gui.widgets.grid import Grid
 
 class SchedulingLinesWidget(wx.Panel):
@@ -133,7 +132,7 @@ class SchedulingLinesWidget(wx.Panel):
     def AddElement(self, elem_path):
         self.__AddElement(elem_path)
         self.__Refresh()
-        self.frame.view_settings.SetDirty(reason=DirtyReasons.SchedulingLinesWidgetChanged)
+        self.frame.view_settings.SetDirty()
 
     def SetElements(self, elem_paths):
         self.caption_mgr.ClearSelections()
@@ -141,7 +140,7 @@ class SchedulingLinesWidget(wx.Panel):
             self.__AddElement(elem_path)
 
         self.__Refresh()
-        self.frame.view_settings.SetDirty(reason=DirtyReasons.SchedulingLinesWidgetChanged)
+        self.frame.view_settings.SetDirty()
 
     def UpdateWidgetData(self, regenerate_grid=False):
         if not self.grid:
@@ -225,7 +224,7 @@ class SchedulingLinesWidget(wx.Panel):
         self.tracked_annos = settings['tracked_annos']
 
         self.__Refresh()
-        self.frame.view_settings.SetDirty(reason=DirtyReasons.SchedulingLinesWidgetChanged)
+        self.frame.view_settings.SetDirty()
 
     def CreateSearchResults(self, data_constraints: dict, path_constraints: str = ''):
         if path_constraints and path_constraints not in self.caption_mgr.GetAllMatchingElemPaths():

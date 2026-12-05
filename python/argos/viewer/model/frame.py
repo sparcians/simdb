@@ -10,7 +10,6 @@ from viewer.model.data_retriever import DataRetriever
 from viewer.model.dtype_inspector import DataTypeInspector
 from viewer.model.simhier import SimHierarchy
 from viewer.gui.widgets.splitter_window import DirtySplitterWindow
-from viewer.gui.view_settings import DirtyReasons
 from viewer.gui.widgets.button import CreateButton
 from viewer.gui.dialogs.search import Search
 from viewer.gui.dialogs.font_settings import FontSettingsDlg
@@ -176,7 +175,7 @@ class ArgosFrame(wx.Frame):
         def ClearWidget(evt, widget):
             if isinstance(widget, WidgetContainer):
                 widget.DestroyAllWidgets()
-                self.view_settings.SetDirty(reason=DirtyReasons.WidgetRemoved)
+                self.view_settings.SetDirty()
             else:
                 ClearWidget(evt, widget.GetParent())
 

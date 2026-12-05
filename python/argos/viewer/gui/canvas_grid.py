@@ -1,6 +1,5 @@
 import wx, wx.adv, wx.aui
 from viewer.gui.widgets.splitter_window import DirtySplitterWindow
-from viewer.gui.view_settings import DirtyReasons
 from viewer.gui.widgets.queue_utiliz import QueueUtilizWidget
 from viewer.gui.widgets.scheduling_lines import SchedulingLinesWidget
 from viewer.gui.widgets.summary_views import SummaryViews
@@ -207,7 +206,7 @@ class CanvasGrid(wx.Panel):
 
         splitter = self.container.container
         splitter.SetSashPosition(splitter.GetSize().GetWidth() // 2)
-        self.frame.view_settings.SetDirty(reason=DirtyReasons.WidgetSplit)
+        self.frame.view_settings.SetDirty()
 
     def __OnSplitHorizontally(self, event=None):
         widget_creation_str, widget_settings = self.__GetWidgetState()
@@ -227,7 +226,7 @@ class CanvasGrid(wx.Panel):
 
         splitter = self.container.container
         splitter.SetSashPosition(splitter.GetSize().GetHeight() // 2)
-        self.frame.view_settings.SetDirty(reason=DirtyReasons.WidgetSplit)
+        self.frame.view_settings.SetDirty()
 
     def __FindFirstWidgetContainer(self, container):
         if isinstance(container, WidgetContainer):
@@ -251,12 +250,12 @@ class CanvasGrid(wx.Panel):
                 frame, containers[0], widget_creation_str, widget_settings,
             )
 
-        frame.view_settings.SetDirty(reason=DirtyReasons.CanvasExploded)
+        frame.view_settings.SetDirty()
 
     def __DestroyAllWidgets(self, container):
         if isinstance(container, WidgetContainer):
             container.DestroyAllWidgets()
-            container.frame.view_settings.SetDirty(reason=DirtyReasons.WidgetRemoved)
+            container.frame.view_settings.SetDirty()
         else:
             for child in container.GetChildren():
                 self.__DestroyAllWidgets(child)
@@ -288,12 +287,7 @@ class WidgetContainer(wx.Panel):
 
     def SetWidget(self, widget):
         sizer = self.GetSizer()
-        if widget:
-            dirty_reason = DirtyReasons.WidgetDropped
-        elif self._widget:
-            dirty_reason = DirtyReasons.WidgetRemoved
-        else:
-            dirty_reason = None
+        changed = bool(widget or self._widget)
 
         if self._widget:
             sizer.Detach(self._widget)
@@ -308,8 +302,8 @@ class WidgetContainer(wx.Panel):
             self.__ShowQuickLinks()
 
         self.Layout()
-        if dirty_reason is not None:
-            self.frame.view_settings.SetDirty(reason=dirty_reason)
+        if changed:
+            self.frame.view_settings.SetDirty()
         wx.CallAfter(self.__RefreshWidget)
 
     def SetWidgetFocus(self):

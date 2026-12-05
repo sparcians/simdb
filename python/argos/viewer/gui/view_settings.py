@@ -1,5 +1,4 @@
 import wx, yaml, os, sqlite3, tempfile
-from viewer.model.dirty_reasons import DirtyReasons
 from viewer.gui.dialogs.save_view_file import SaveViewFileDlg
 from viewer.gui.dialogs.save_view_choice import SaveViewChoiceDlg, SAVE_AS_AVF, SAVE_AS_DB
 
@@ -11,7 +10,6 @@ class ViewSettings:
         self._view_file = None
         self._frame = None
         self._dirty = False
-        self._dirty_reasons = set()
         self._read_only = read_only
         self._tick_overridden = False
         self._scheduling_lines_user_settings = {}
@@ -52,19 +50,14 @@ class ViewSettings:
     def dirty(self):
         return self._dirty
 
-    def SetDirty(self, dirty=True, reason=None):
+    def SetDirty(self, dirty=True):
         if self._read_only:
             self._dirty = False
-            self._dirty_reasons.clear()
             self.__UpdateTitle()
             return
 
         self._dirty = dirty
-        if dirty and reason is not None:
-            assert isinstance(reason, DirtyReasons)
-            self._dirty_reasons.add(reason)
-        elif not dirty:
-            self._dirty_reasons.clear()
+        if not dirty:
             self._clean_undo_index = self._undo_index
 
         if dirty:
@@ -352,9 +345,9 @@ class ViewSettings:
 
         if self.view_file is None and prompt_if_dirty:
             # Ask the user if they want to save the view to a new file
-            dlg = SaveViewFileDlg(prompt="Save current Argos layout to a new file?", reasons=self._dirty_reasons)
+            dlg = SaveViewFileDlg(prompt="Save current Argos layout to a new file?")
         elif self.view_file is not None and prompt_if_dirty:
-            dlg = SaveViewFileDlg(prompt="Save changes to '{}'?".format(os.path.basename(self.view_file)), reasons=self._dirty_reasons)
+            dlg = SaveViewFileDlg(prompt="Save changes to '{}'?".format(os.path.basename(self.view_file)))
         else:
             dlg = None
             result = wx.ID_YES
@@ -516,7 +509,7 @@ class ViewSettings:
         return getattr(self, '_scheduling_lines_user_settings', {})
 
     def __AskToSaveChangesToCurrentView(self, prompt):
-        dlg = SaveViewFileDlg(prompt=prompt, reasons=self._dirty_reasons)
+        dlg = SaveViewFileDlg(prompt=prompt)
         result = dlg.ShowModal()
         dlg.Destroy()
         return result

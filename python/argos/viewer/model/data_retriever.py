@@ -1,5 +1,4 @@
 import zlib, copy, sqlite3, bisect
-from viewer.model.dirty_reasons import DirtyReasons
 from viewer.model.data_deserializers import ContigContainerDeserializer
 from viewer.model.data_deserializers import SparseContainerDeserializer
 from viewer.model.data_deserializers import StructDeserializer
@@ -166,7 +165,7 @@ class DataRetriever:
         struct_deserializer.SetVisibleFieldNames(field_names)
         self._displayed_columns_by_elem_path[elem_path] = struct_deserializer.GetVisibleFieldNames()
         self.frame.inspector.RefreshWidgetsOnAllTabs()
-        self.frame.view_settings.SetDirty(reason=DirtyReasons.QueueTableDispColsChanged)
+        self.frame.view_settings.SetDirty()
 
     def SetAutoColorizeColumn(self, elem_path, field_name):
         struct_name, struct_deserializer = self.__GetStructViewMeta(elem_path)
@@ -182,7 +181,7 @@ class DataRetriever:
 
         self._auto_colorize_column_by_elem_path[elem_path] = field_name
         self.frame.inspector.RefreshWidgetsOnAllTabs()
-        self.frame.view_settings.SetDirty(reason=DirtyReasons.QueueTableAutoColorizeChanged)
+        self.frame.view_settings.SetDirty()
 
     def GetAutoColorizeColumn(self, elem_path):
         struct_name, deserializer = self.__GetStructViewMeta(elem_path)

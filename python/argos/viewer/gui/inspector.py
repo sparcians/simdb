@@ -4,7 +4,6 @@ import wx.aui
 from viewer.gui.canvas_grid import CanvasGrid
 from viewer.gui.logs import CollectionLogs
 from viewer.gui.widgets.scheduling_lines import SchedulingLinesWidget
-from viewer.gui.view_settings import DirtyReasons
 from viewer.gui.font_settings import FontRole
 from functools import partial
 
@@ -209,7 +208,7 @@ class DataInspector(wx.aui.AuiNotebook):
                         return
 
                 self.__AddInspectorTab(new_tab_name)
-                self.frame.view_settings.SetDirty(reason=DirtyReasons.TabAdded)
+                self.frame.view_settings.SetDirty()
 
         dlg.Destroy()
 
@@ -248,7 +247,7 @@ class DataInspector(wx.aui.AuiNotebook):
                 # Set the new name for the selected tab
                 if self.GetPageText(tab_idx) != new_name:
                     self.SetPageText(tab_idx, new_name)
-                    self.frame.view_settings.SetDirty(reason=DirtyReasons.TabRenamed)
+                    self.frame.view_settings.SetDirty()
         
         dlg.Destroy()
     
@@ -260,6 +259,6 @@ class DataInspector(wx.aui.AuiNotebook):
             # Delete the selected tab
             self.DeletePage(tab_idx)
             self.tabs.pop(tab_idx - self.__FirstUserTabIndex())
-            self.frame.view_settings.SetDirty(reason=DirtyReasons.TabDeleted)
+            self.frame.view_settings.SetDirty()
         
         dlg.Destroy()
