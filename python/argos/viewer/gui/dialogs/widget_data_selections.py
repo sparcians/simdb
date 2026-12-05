@@ -1,14 +1,41 @@
 import wx, re
 from functools import partial
 
+class CheckboxColumn:
+    """Per-path checkbox column of the selections list. Paths without an
+    explicit state follow the column's default."""
+    CHECKED = '\u2611'
+    UNCHECKED = '\u2610'
+
+    def __init__(self, label, width, default=False, initial_states=None):
+        self.label = label
+        self.width = width
+        self.default = default
+        self.states = dict(initial_states or {})
+
+    def IsChecked(self, path):
+        return self.states.get(path, self.default)
+
+    def Toggle(self, path):
+        self.states[path] = not self.IsChecked(path)
+
+    def GetOverrides(self, selected_paths):
+        # Only states that differ from the default are meaningful
+        return {
+            path: checked for path, checked in self.states.items()
+            if checked != self.default and path in selected_paths
+        }
+
 class WidgetDataSelectionsDlg(wx.Dialog):
+
     def __init__(
         self, parent, frame, elem_paths, queues_only=False, single_selection=False,
         settings_chkboxes=None, title="Edit Data Selections",
         editable_captions=False, initial_captions=None,
-        dlg_help_text=None,
+        dlg_help_text=None, checkbox_columns=None,
     ):
         assert not editable_captions or not single_selection
+        assert not checkbox_columns or editable_captions
 
         _, screen_h = wx.GetDisplaySize()
         super().__init__(parent, title=title, size=(1000, int(screen_h * 0.75)))
@@ -19,6 +46,8 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         self._settings_chkboxes_by_label = {}
         self._editable_captions = editable_captions
         self._captions_by_path = dict(initial_captions or {})
+        # Columns of checkboxes placed after the caption column (column index 2 and up)
+        self._checkbox_columns = list(checkbox_columns or [])
         self._caption_edit_ctrl = None
         self._caption_edit_item = None
         self._path_edit_ctrl = None
@@ -62,7 +91,12 @@ class WidgetDataSelectionsDlg(wx.Dialog):
 
         if not single_selection:
             self.selections_list = wx.ListCtrl(self, style=wx.LC_REPORT)
-            if self._editable_captions:
+            if self._checkbox_columns:
+                self.selections_list.InsertColumn(0, 'Current Selections', width=300)
+                self.selections_list.InsertColumn(1, 'Caption', width=120)
+                for i, col in enumerate(self._checkbox_columns):
+                    self.selections_list.InsertColumn(2 + i, col.label, width=col.width, format=wx.LIST_FORMAT_CENTER)
+            elif self._editable_captions:
                 self.selections_list.InsertColumn(0, 'Current Selections', width=400)
                 self.selections_list.InsertColumn(1, 'Caption', width=150)
             else:
@@ -120,6 +154,8 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             self.selections_list.Bind(wx.EVT_LIST_ITEM_SELECTED, self.__UpdateButtonStates)
             self.selections_list.Bind(wx.EVT_LIST_ITEM_DESELECTED, self.__UpdateButtonStates)
             self.selections_list.Bind(wx.EVT_LEFT_DCLICK, self.__OnListCellDoubleClick)
+            if self._checkbox_columns:
+                self.selections_list.Bind(wx.EVT_LEFT_DOWN, self.__OnListLeftDown)
         else:
             self.hier_tree.Bind(wx.EVT_TREE_SEL_CHANGED, self.__OnTreeSelectionChanged)
 
@@ -157,6 +193,33 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             path = self.selections_list.GetItemText(item, 0)
             caption = self._captions_by_path.get(path, '<default>')
             self.selections_list.SetItem(item, 1, caption)
+
+    def GetCheckboxColumnOverrides(self, col_idx):
+        return self._checkbox_columns[col_idx].GetOverrides(set(self._selected_paths))
+
+    def _SetCheckboxColumnDefault(self, col_idx, default):
+        self._checkbox_columns[col_idx].default = default
+        if not self._single_selection:
+            for item in range(self.selections_list.GetItemCount()):
+                self.__UpdateCheckboxCells(item)
+
+    def __UpdateCheckboxCells(self, item):
+        path = self.selections_list.GetItemText(item, 0)
+        for i, col in enumerate(self._checkbox_columns):
+            self.selections_list.SetItem(item, 2 + i, col.CHECKED if col.IsChecked(path) else col.UNCHECKED)
+
+    def __ToggleCheckbox(self, item, col_idx):
+        path = self.selections_list.GetItemText(item, 0)
+        if not path:
+            return
+        self._checkbox_columns[col_idx].Toggle(path)
+        self.__UpdateCheckboxCells(item)
+
+    def __OnListLeftDown(self, evt):
+        item, _, col = self.selections_list.HitTestSubItem(evt.GetPosition())
+        if item != wx.NOT_FOUND and 2 <= col < 2 + len(self._checkbox_columns):
+            self.__ToggleCheckbox(item, col - 2)
+        evt.Skip()
 
     def _BuildSettingsArea(self, sizer):
         if not self._settings_chkboxes:
@@ -241,6 +304,9 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             dst_caption = self.selections_list.GetItemText(dst_row, 1)
             self.selections_list.SetItem(dst_row, 1, src_caption)
             self.selections_list.SetItem(src_row, 1, dst_caption)
+
+        self.__UpdateCheckboxCells(src_row)
+        self.__UpdateCheckboxCells(dst_row)
 
         self.selections_list.EnsureVisible(dst_row)
 
@@ -421,6 +487,7 @@ class WidgetDataSelectionsDlg(wx.Dialog):
                 idx = self.selections_list.InsertItem(self.selections_list.GetItemCount(), path)
                 if self._editable_captions:
                     self.selections_list.SetItem(idx, 1, self._captions_by_path.get(path, '<default>'))
+                self.__UpdateCheckboxCells(idx)
                 self._list_indices_by_path[path] = idx
         finally:
             self.selections_list.Thaw()
@@ -433,6 +500,9 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             self.__BeginPathCellEdit(item)
         elif col == 1 and self._editable_captions:
             self.__BeginCaptionCellEdit(item)
+        elif 2 <= col < 2 + len(self._checkbox_columns):
+            # The second click of a double-click arrives here instead of as a left-down
+            self.__ToggleCheckbox(item, col - 2)
         else:
             evt.Skip()
 
@@ -499,6 +569,7 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         idx = self.selections_list.InsertItem(self.selections_list.GetItemCount(), '')
         if self._editable_captions:
             self.selections_list.SetItem(idx, 1, '<default>')
+        self.__UpdateCheckboxCells(idx)
         self.selections_list.EnsureVisible(idx)
         self.__BeginPathCellEdit(idx)
 
@@ -581,6 +652,11 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             self._selected_paths.append(value)
         if old_value and old_value != value and old_value in self._captions_by_path:
             self._captions_by_path[value] = self._captions_by_path.pop(old_value)
+        if old_value and old_value != value:
+            for col in self._checkbox_columns:
+                if old_value in col.states:
+                    col.states[value] = col.states.pop(old_value)
+        self.__UpdateCheckboxCells(item)
 
         self.__DestroyPathEditCtrl()
         self.__UpdateButtonStates()
@@ -942,10 +1018,13 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
     MINIMIZE_GRID_CELLS_LABEL = 'Minimize grid cells'
     USE_REL_CYCLES_LABEL = 'Use relative cycles for column labels'
     SHOW_GRID_LINES_LABEL = 'Show grid lines'
+    SHOW_ALL_COL = 0
+    REVERSE_BINS_COL = 1
 
     def __init__(
         self, parent, frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
         initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines,
+        show_all_overrides=None, reverse_bins_paths=None,
     ):
         self._num_samples_before = num_samples_before
         self._num_samples_after = num_samples_after
@@ -964,7 +1043,10 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         WidgetDataSelectionsDlg.__init__(
             self, parent, frame, elem_paths, queues_only=False, settings_chkboxes=chkboxes,
             editable_captions=True, initial_captions=initial_captions,
-            dlg_help_text=SCHEDULING_LINES_HELP,
+            dlg_help_text=SCHEDULING_LINES_HELP, checkbox_columns=[
+                CheckboxColumn('Show All', 80, default=not hide_empty_rows, initial_states=show_all_overrides),
+                CheckboxColumn('Reverse Bins', 100, initial_states={p: True for p in reverse_bins_paths or []}),
+            ],
         )
         self.ok_btn.Bind(wx.EVT_BUTTON, self.__OnOk)
 
@@ -1023,7 +1105,16 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
                     self._settings_chkboxes_by_label[self.SHOW_GRID_LINES_LABEL].SetValue(True)
 
     def _OnWidgetCheckbox(self, label, checked):
-        pass
+        if label == self.HIDE_EMPTY_ROWS_LABEL:
+            self._SetCheckboxColumnDefault(self.SHOW_ALL_COL, not checked)
+
+    @property
+    def show_all_overrides(self):
+        return self.GetCheckboxColumnOverrides(self.SHOW_ALL_COL)
+
+    @property
+    def reverse_bins_paths(self):
+        return sorted(self.GetCheckboxColumnOverrides(self.REVERSE_BINS_COL))
 
     def __OnOk(self, evt):
         num_samples_before = self._spin_ticks_before.GetValue()
@@ -1092,6 +1183,10 @@ The checkboxes are used to toggle the following:
 
 - "Hide always-empty queue bins"
   * If checked, never-collected bins will be squashed into a bin range e.g. "Fetch Queue[28-31]" will be used if this queue never exceeded size 28 for capacity 32. If unchecked, "Fetch Queue[28]" through "Fetch Queue [31]" will be expanded in the grid and will always be empty.
+  * The "Show All" column in the list of selections overrides this setting for an individual element. It is checked (show every bin) when this checkbox is unchecked, and unchecked when this checkbox is checked, until you click it to override the global setting for that element.
+
+- "Reverse Bins" (column in the list of selections, unchecked by default)
+  * When checked for an element, its bins are listed in ascending order ("foo[0]", "foo[1]", "foo[2]") instead of the default descending order ("foo[2]", "foo[1]", "foo[0]").
 
 - "Enable tooltips"
   * When checked, hovering over any colored grid cell will show a tooltip with that data's expanded annotations at that cycle.

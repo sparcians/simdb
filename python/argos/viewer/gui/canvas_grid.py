@@ -1,6 +1,5 @@
 import wx, wx.adv, wx.aui
 from viewer.gui.widgets.splitter_window import DirtySplitterWindow
-from viewer.gui.view_settings import DirtyReasons
 from viewer.gui.widgets.queue_utiliz import QueueUtilizWidget
 from viewer.gui.widgets.scheduling_lines import SchedulingLinesWidget
 from viewer.gui.widgets.summary_views import SummaryViews
@@ -207,7 +206,7 @@ class CanvasGrid(wx.Panel):
 
         splitter = self.container.container
         splitter.SetSashPosition(splitter.GetSize().GetWidth() // 2)
-        self.frame.view_settings.SetDirty(reason=DirtyReasons.WidgetSplit)
+        self.frame.view_settings.SetDirty()
 
     def __OnSplitHorizontally(self, event=None):
         widget_creation_str, widget_settings = self.__GetWidgetState()
@@ -227,7 +226,7 @@ class CanvasGrid(wx.Panel):
 
         splitter = self.container.container
         splitter.SetSashPosition(splitter.GetSize().GetHeight() // 2)
-        self.frame.view_settings.SetDirty(reason=DirtyReasons.WidgetSplit)
+        self.frame.view_settings.SetDirty()
 
     def __FindFirstWidgetContainer(self, container):
         if isinstance(container, WidgetContainer):
@@ -251,12 +250,12 @@ class CanvasGrid(wx.Panel):
                 frame, containers[0], widget_creation_str, widget_settings,
             )
 
-        frame.view_settings.SetDirty(reason=DirtyReasons.CanvasExploded)
+        frame.view_settings.SetDirty()
 
     def __DestroyAllWidgets(self, container):
         if isinstance(container, WidgetContainer):
             container.DestroyAllWidgets()
-            container.frame.view_settings.SetDirty(reason=DirtyReasons.WidgetRemoved)
+            container.frame.view_settings.SetDirty()
         else:
             for child in container.GetChildren():
                 self.__DestroyAllWidgets(child)
@@ -288,12 +287,7 @@ class WidgetContainer(wx.Panel):
 
     def SetWidget(self, widget):
         sizer = self.GetSizer()
-        if widget:
-            dirty_reason = DirtyReasons.WidgetDropped
-        elif self._widget:
-            dirty_reason = DirtyReasons.WidgetRemoved
-        else:
-            dirty_reason = None
+        changed = bool(widget or self._widget)
 
         if self._widget:
             sizer.Detach(self._widget)
@@ -308,8 +302,8 @@ class WidgetContainer(wx.Panel):
             self.__ShowQuickLinks()
 
         self.Layout()
-        if dirty_reason is not None:
-            self.frame.view_settings.SetDirty(reason=dirty_reason)
+        if changed:
+            self.frame.view_settings.SetDirty()
         wx.CallAfter(self.__RefreshWidget)
 
     def SetWidgetFocus(self):
@@ -370,6 +364,8 @@ class WidgetContainer(wx.Panel):
             show_grid_lines = self._widget.show_grid_lines
             grid_line_color = self._widget.grid_line_color
             initial_captions = self._widget.caption_mgr.GetCustomCaptions()
+            show_all_overrides = self._widget.show_all_overrides
+            reverse_bins_paths = self._widget.reverse_bins_paths
         else:
             elem_paths = []
             num_samples_before = SchedulingLinesWidget.DEFAULT_TICKS_BEFORE
@@ -383,10 +379,13 @@ class WidgetContainer(wx.Panel):
             show_grid_lines = SchedulingLinesWidget.DEFAULT_SHOW_GRID_LINES
             grid_line_color = SchedulingLinesWidget.GetDefaultGridLineColor()
             initial_captions = {}
+            show_all_overrides = {}
+            reverse_bins_paths = []
 
         dlg = SchedulingLinesEditDlg(
             self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
-            initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines
+            initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines,
+            show_all_overrides, reverse_bins_paths,
         )
         
         # Set initial grid_line_color on dialog from existing widget
@@ -406,6 +405,8 @@ class WidgetContainer(wx.Panel):
             use_rel_cyc_labels = dlg.use_rel_cyc_labels
             show_grid_lines = dlg.show_grid_lines
             grid_line_color = dlg.grid_line_color
+            show_all_overrides = dlg.show_all_overrides
+            reverse_bins_paths = dlg.reverse_bins_paths
 
             # If only user settings changed (show_grid_lines, grid_line_color), apply without dirtying
             if isinstance(self._widget, SchedulingLinesWidget):
@@ -419,6 +420,8 @@ class WidgetContainer(wx.Panel):
                     num_samples_after != widget.num_samples_after or
                     show_details != widget.show_detailed_queue_packets or
                     hide_empty_rows != widget.hide_empty_rows or
+                    show_all_overrides != widget.show_all_overrides or
+                    reverse_bins_paths != widget.reverse_bins_paths or
                     enable_tooltips != widget.enable_tooltips or
                     show_did != widget.show_did or
                     minimize_grid_cells != widget.minimize_grid_cells or
@@ -433,7 +436,7 @@ class WidgetContainer(wx.Panel):
 
             # Layout parameters changed, need to recreate widget
             if len(elem_paths) > 0:
-                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color)
+                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color, show_all_overrides, reverse_bins_paths)
                 widget.caption_mgr.SetCustomCaptions(dlg.GetCustomCaptions())
                 widget.UpdateWidgetData(regenerate_grid=True)
                 self.SetWidget(widget)

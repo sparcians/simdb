@@ -10,7 +10,6 @@ from viewer.model.data_retriever import DataRetriever
 from viewer.model.dtype_inspector import DataTypeInspector
 from viewer.model.simhier import SimHierarchy
 from viewer.gui.widgets.splitter_window import DirtySplitterWindow
-from viewer.gui.view_settings import DirtyReasons
 from viewer.gui.widgets.button import CreateButton
 from viewer.gui.dialogs.search import Search
 from viewer.gui.dialogs.font_settings import FontSettingsDlg
@@ -79,12 +78,17 @@ class ArgosFrame(wx.Frame):
         new_view = file_menu.Append(wx.ID_NEW, '&New Layout\tCtrl+N', 'Create a new layout')
         open_view = file_menu.Append(wx.ID_OPEN, '&Open Layout\tCtrl+O', 'Open an existing layout')
         save_view = file_menu.Append(wx.ID_SAVE, '&Save Layout\tCtrl+S', 'Save the current layout')
+        save_view_as = file_menu.Append(wx.ID_SAVEAS, 'Save Layout &As...\tCtrl+Shift+S', 'Save the current layout to a new file')
+        detach_view = file_menu.Append(wx.ID_ANY, '&Detach Layout', 'Keep the current settings but disassociate them from the layout file')
         file_menu.AppendSeparator()
         exit_argos = file_menu.Append(wx.ID_EXIT, 'E&xit\tAlt+F4', 'Exit Argos')
 
         self.Bind(wx.EVT_MENU, self.__OnNewView, new_view)
         self.Bind(wx.EVT_MENU, self.__OnOpenView, open_view)
         self.Bind(wx.EVT_MENU, self.__OnSaveView, save_view)
+        self.Bind(wx.EVT_MENU, self.__OnSaveViewAs, save_view_as)
+        self.Bind(wx.EVT_MENU, self.__OnDetachView, detach_view)
+        self.Bind(wx.EVT_UPDATE_UI, self.__OnUpdateDetachView, detach_view)
         self.Bind(wx.EVT_MENU, lambda event: self.Close(), exit_argos)
 
         edit_menu = wx.Menu()
@@ -176,7 +180,7 @@ class ArgosFrame(wx.Frame):
         def ClearWidget(evt, widget):
             if isinstance(widget, WidgetContainer):
                 widget.DestroyAllWidgets()
-                self.view_settings.SetDirty(reason=DirtyReasons.WidgetRemoved)
+                self.view_settings.SetDirty()
             else:
                 ClearWidget(evt, widget.GetParent())
 
@@ -425,6 +429,15 @@ class ArgosFrame(wx.Frame):
 
     def __OnSaveView(self, event):
         self.view_settings.SaveView()
+
+    def __OnSaveViewAs(self, event):
+        self.view_settings.SaveViewAs()
+
+    def __OnDetachView(self, event):
+        self.view_settings.DetachView()
+
+    def __OnUpdateDetachView(self, event):
+        event.Enable(self.view_settings.view_file is not None and not self.view_settings.read_only)
 
     def __OnUndo(self, event):
         self.view_settings.Undo()

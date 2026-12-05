@@ -1,7 +1,5 @@
 import wx, yaml, os, sqlite3, tempfile
-from viewer.model.dirty_reasons import DirtyReasons
-from viewer.gui.dialogs.save_view_file import SaveViewFileDlg
-from viewer.gui.dialogs.save_view_choice import SaveViewChoiceDlg, SAVE_AS_AVF, SAVE_AS_DB
+from viewer.gui.dialogs.save_view_choice import SaveViewChoiceDlg, SAVE_TO_CURRENT, SAVE_AS_AVF, SAVE_AS_DB
 
 LAST_KNOWN_VIEW_TABLE = 'ArgosLastKnownView'
 
@@ -11,7 +9,6 @@ class ViewSettings:
         self._view_file = None
         self._frame = None
         self._dirty = False
-        self._dirty_reasons = set()
         self._read_only = read_only
         self._tick_overridden = False
         self._scheduling_lines_user_settings = {}
@@ -52,19 +49,14 @@ class ViewSettings:
     def dirty(self):
         return self._dirty
 
-    def SetDirty(self, dirty=True, reason=None):
+    def SetDirty(self, dirty=True):
         if self._read_only:
             self._dirty = False
-            self._dirty_reasons.clear()
             self.__UpdateTitle()
             return
 
         self._dirty = dirty
-        if dirty and reason is not None:
-            assert isinstance(reason, DirtyReasons)
-            self._dirty_reasons.add(reason)
-        elif not dirty:
-            self._dirty_reasons.clear()
+        if not dirty:
             self._clean_undo_index = self._undo_index
 
         if dirty:
@@ -249,43 +241,41 @@ class ViewSettings:
                        .format(LAST_KNOWN_VIEW_TABLE), (settings_yaml,))
         self._frame.db.commit()
 
-    def __SaveViewChoice(self):
-        dlg = SaveViewChoiceDlg()
+    def __PromptToSave(self, before=None):
+        # Offers to save unsaved changes. Returns False if the user cancelled.
+        if self._read_only or not self._dirty:
+            return True
+
+        if self.view_file:
+            layout_name = os.path.basename(self.view_file)
+            prompt = "Save changes to '{}'".format(layout_name)
+        else:
+            layout_name = None
+            prompt = "Save current layout"
+
+        if before:
+            prompt += " before " + before
+        prompt += "?"
+
+        dlg = SaveViewChoiceDlg(prompt, layout_name)
         result = dlg.ShowModal()
         dlg.Destroy()
-        return result
+
+        if result == SAVE_TO_CURRENT:
+            return self.SaveView()
+
+        if result == SAVE_AS_AVF:
+            return self.SaveViewAs()
+
+        if result == SAVE_AS_DB:
+            self.__SaveViewToDatabase()
+            self.SetDirty(False)
+            return True
+
+        return result == wx.ID_NO
 
     def CreateNewView(self):
-        if self._read_only:
-            self.__ResetDefaultViewSettings()
-            return
-
-        if self._dirty:
-            if self.view_file:
-                result = self.__AskToSaveChangesToCurrentView("Save changes to '{}'?".format(os.path.basename(self.view_file)))
-                if result == wx.ID_CANCEL:
-                    return
-
-                if result == wx.ID_YES:
-                    self.SaveView(prompt_if_dirty=False)
-
-                self.__ResetDefaultViewSettings()
-            else:
-                result = self.__AskToSaveChangesToCurrentView("Save current layout to new file before creating a new layout?")
-                if result == wx.ID_CANCEL:
-                    return
-
-                if result == wx.ID_YES:
-                    view_file = self.__GetViewFileForSave()
-                    if view_file is None:
-                        return
-                    
-                    self.view_file = view_file
-                    self.SetDirty(True)
-                    self.SaveView(prompt_if_dirty=False)
-
-                self.__ResetDefaultViewSettings()
-        else:
+        if self.__PromptToSave("creating a new layout"):
             self.__ResetDefaultViewSettings()
 
     def OpenView(self):
@@ -305,43 +295,15 @@ class ViewSettings:
             dlg.ShowModal()
             dlg.Destroy()
             return
-        
-        if self._dirty and not self._read_only:
-            if self.view_file:
-                msg = "Save changes to '{}' before opening '{}'?"
-                msg = msg.format(os.path.basename(self.view_file), os.path.basename(view_file))
-                result = self.__AskToSaveChangesToCurrentView(msg)
-                if result == wx.ID_CANCEL:
-                    return
 
-                if result == wx.ID_YES:
-                    self.SaveView(prompt_if_dirty=False)
+        if not self.__PromptToSave("opening '{}'".format(os.path.basename(view_file))):
+            return
 
-                wx.BeginBusyCursor()
-                wx.CallAfter(DoLoad, self, view_file)
-            else:
-                msg = "Save current view to new file before opening '{}'?"
-                msg = msg.format(os.path.basename(view_file))
-                result = self.__AskToSaveChangesToCurrentView(msg)
-                if result == wx.ID_CANCEL:
-                    return
+        wx.BeginBusyCursor()
+        wx.CallAfter(DoLoad, self, view_file)
 
-                if result == wx.ID_YES:
-                    save_file = self.__GetViewFileForSave()
-                    if save_file is None:
-                        return
-
-                    self.view_file = save_file
-                    self.SetDirty(True)
-                    self.SaveView(prompt_if_dirty=False)
-
-                wx.BeginBusyCursor()
-                wx.CallAfter(DoLoad, self, view_file)
-        else:
-            wx.BeginBusyCursor()
-            wx.CallAfter(DoLoad, self, view_file)
-
-    def SaveView(self, prompt_if_dirty=True):
+    def SaveView(self):
+        # Returns False if the user cancelled.
         if self._read_only:
             return True
 
@@ -350,79 +312,41 @@ class ViewSettings:
         if not self._dirty:
             return True
 
-        if self.view_file is None and prompt_if_dirty:
-            # Ask the user if they want to save the view to a new file
-            dlg = SaveViewFileDlg(prompt="Save current Argos layout to a new file?", reasons=self._dirty_reasons)
-        elif self.view_file is not None and prompt_if_dirty:
-            dlg = SaveViewFileDlg(prompt="Save changes to '{}'?".format(os.path.basename(self.view_file)), reasons=self._dirty_reasons)
-        else:
-            dlg = None
-            result = wx.ID_YES
+        if not self.view_file:
+            return self.SaveViewAs()
 
-        if dlg:
-            result = dlg.ShowModal()
-            dlg.Destroy()
+        self.__WriteViewSettings(self.view_file)
+        self.SetDirty(False)
+        return True
 
-        if result == wx.ID_CANCEL:
+    def SaveViewAs(self):
+        # Returns False if the user cancelled.
+        if self._read_only:
+            return True
+
+        view_file = self.__GetViewFileForSave()
+        if view_file is None:
             return False
-
-        if result == wx.ID_YES:
-            view_file = self.view_file
-            if not view_file:
-                assert prompt_if_dirty
-                with wx.FileDialog(None, "Save Argos Layout", wildcard="ALF files (*.alf)|*.alf|All files (*.*)|*.*",
-                                   style=wx.FD_SAVE | wx.FD_OVERWRITE_PROMPT, defaultDir=self._views_dir) as dlg:
-                    if dlg.ShowModal() == wx.ID_OK:
-                        path = dlg.GetPath()
-                        if not path.endswith('.alf'):
-                            path += '.alf'
-
-                        view_file = path
-
-            # Do not close Argos if the user cancels the save dialog
-            if not view_file:
-                return False
 
         self.__WriteViewSettings(view_file)
         self.view_file = view_file
         self.SetDirty(False)
         return True
 
+    def DetachView(self):
+        # Keep the current settings but forget the layout file. The unnamed view is always
+        # dirty so that closing Argos offers to save it (e.g. to the database).
+        if self._read_only or not self.view_file:
+            return
+
+        self.view_file = None
+        self._clean_undo_index = -1  # No undo state matches a saved file anymore
+        self.SetDirty(True)
+
     def OnFrameClosing(self):
         # Returns True if Argos can be closed after calling this method.
         self.SaveUserSettings()
-
-        if self._read_only:
-            return True
-
-        if self.view_file is None:
-            if not self._dirty:
-                return True
-
-            result = self.__SaveViewChoice()
-            if result == wx.ID_CANCEL:
-                return False
-
-            if result == SAVE_AS_AVF:
-                return self.SaveView()
-
-            if result == SAVE_AS_DB:
-                self.__SaveViewToDatabase()
-                self.SetDirty(False)
-
-            return True
-
-        # A named AVF is in use. Offer to save changes back to it.
-        if self._dirty:
-            result = self.__AskToSaveChangesToCurrentView("Save changes to '{}'?".format(os.path.basename(self.view_file)))
-            if result == wx.ID_CANCEL:
-                return False
-
-            if result == wx.ID_YES:
-                if not self.SaveView(prompt_if_dirty=False):
-                    return False
-
-        return True
+        return self.__PromptToSave()
 
     def __WriteViewSettings(self, view_file):
         if self._read_only:
@@ -515,12 +439,6 @@ class ViewSettings:
         # This can be called by SchedulingLinesWidget instances to get the saved user settings
         return getattr(self, '_scheduling_lines_user_settings', {})
 
-    def __AskToSaveChangesToCurrentView(self, prompt):
-        dlg = SaveViewFileDlg(prompt=prompt, reasons=self._dirty_reasons)
-        result = dlg.ShowModal()
-        dlg.Destroy()
-        return result
-    
     def __ResetDefaultViewSettings(self):
         self._frame.playback_bar.ResetToDefaultViewSettings(False)
         self._frame.data_retriever.ResetToDefaultViewSettings(False)
