@@ -1015,13 +1015,103 @@ class SchedulingLinesWidget(wx.Panel):
                 ShowCopyPathMenu(self.grid, path)
             return
 
+        extra_items = self.__GetGoToChangeItems(row, col)
         found = self.__FindStructAtCell(row, col)
         if found:
             elem_path, annos = found
             nvps = [(k, v) for k, v in annos if k != 'DID' or self.show_did]
-            ShowSearchMenu(self.grid, self.frame, nvps)
+            ShowSearchMenu(self.grid, self.frame, nvps, extra_items=extra_items)
         else:
-            ShowDisabledSearchMenu(self.grid, 'There is no struct data in this cell to search for.')
+            ShowDisabledSearchMenu(self.grid, 'There is no struct data in this cell to search for.',
+                                   extra_items=extra_items)
+
+    def __GetGoToChangeItems(self, row, col):
+        """Returns the (label, callback) context menu items that jump to the previous/next
+        cycle where the value in this cell changes, or [] if the cell is not a data cell."""
+        detailed_col = self.num_samples_before + self.num_samples_after + 3
+        is_detailed_col = self.show_detailed_queue_packets and col == detailed_col
+        if not is_detailed_col and not 1 <= col <= self.num_samples_before + self.num_samples_after + 1:
+            return []
+
+        elem_path_and_bin = self.__GetElemPathAndBinAtRow(row)
+        if elem_path_and_bin is None:
+            return []
+        elem_path, bin_idx = elem_path_and_bin
+
+        current_cycle = self.frame.playback_bar.GetCurrentCycle()
+        if is_detailed_col:
+            cell_cycle = current_cycle
+        else:
+            timeline_cycles = self.__GetSchedulingTimelineCycles(current_cycle)
+            if col - 1 >= len(timeline_cycles):
+                return []
+            cell_cycle = timeline_cycles[col - 1]
+
+        period = self.__GetClockPeriod()
+        vals = self._ranges.get(elem_path, {'TimeVals': [], 'DataVals': []})
+        baseline = None
+        for time_val, data in zip(vals['TimeVals'], vals['DataVals']):
+            if int(time_val) // period == cell_cycle:
+                baseline = self.__GetChangeKey(data, bin_idx)
+                break
+
+        def GoTo(forward):
+            # CallAfter: navigating rebuilds the grid, which must not happen while its popup menu is open.
+            wx.CallAfter(self.__GoToChange, elem_path, bin_idx, cell_cycle, baseline, forward)
+
+        return [
+            ('Go to previous cycle where this changes', lambda: GoTo(False)),
+            ('Go to next cycle where this changes', lambda: GoTo(True)),
+        ]
+
+    def __GetElemPathAndBinAtRow(self, row):
+        for (elem_path, bin_idx), rasterizer in self.rasterizers.items():
+            if rasterizer.row == row:
+                return elem_path, bin_idx
+        for elem_path, scalar_row in self.scalar_row_by_elem_path.items():
+            if scalar_row == row:
+                return elem_path, None
+        return None
+
+    def __GetChangeKey(self, data, bin_idx):
+        """Reduces the unpacked data of a collectable (or of one of its bins) to a value that
+        is None when empty and otherwise comparable for equality, ignoring a hidden DID."""
+        if bin_idx is not None:
+            data = data[bin_idx] if data is not None and bin_idx < len(data) else None
+
+        if isinstance(data, (list, tuple)):
+            try:
+                return tuple((str(k), str(v)) for k, v in data if k != 'DID' or self.show_did) or None
+            except (TypeError, ValueError):
+                return str(data)
+
+        return None if data is None else str(data)
+
+    def __GetClockPeriod(self):
+        selected_clock = self.frame.playback_bar.clock_combobox.GetValue()
+        return int(self.frame.playback_bar.clock_periods[selected_clock])
+
+    def __GoToChange(self, elem_path, bin_idx, cell_cycle, baseline, forward):
+        period = self.__GetClockPeriod()
+        cell_tick = cell_cycle * period
+
+        # Going to empty is not a change: only a different non-empty value is a hit.
+        def IsChange(data):
+            key = self.__GetChangeKey(data, bin_idx)
+            return key is not None and key != baseline
+
+        tick = self.frame.FindNextTick(
+            elem_path, cell_tick + period - 1 if forward else cell_tick, forward, IsChange)
+
+        if tick is None:
+            direction = 'after' if forward else 'before'
+            wx.MessageBox(f'No change found {direction} cycle {cell_cycle}.', 'Go to change', wx.OK | wx.ICON_INFORMATION, self)
+            return
+
+        # Keep the clicked cell's offset from the current cycle, so the change lands in that same column.
+        current_cycle = self.frame.playback_bar.GetCurrentCycle()
+        target_cycle = tick // period - (cell_cycle - current_cycle)
+        self.frame.widget_renderer.GoToTick(target_cycle * period)
 
     def __FindStructAtCell(self, row, col):
         """Returns the (elem_path, name/value pairs) of the struct drawn in the grid cell,

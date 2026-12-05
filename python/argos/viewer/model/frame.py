@@ -364,6 +364,44 @@ class ArgosFrame(wx.Frame):
             tick = tick // period * period
         self.widget_renderer.GoToTick(tick)
 
+    INITIAL_CHANGE_SCAN_CYCLES = 1000
+
+    def FindNextTick(self, elem_path, from_tick, forward, is_match):
+        """Scans the database away from from_tick (exclusive) for the nearest collected tick
+        at which is_match(data) is true for elem_path. Returns None if there is none."""
+        period = self.__GetSelectedClockPeriod() or 1
+        window = self.INITIAL_CHANGE_SCAN_CYCLES * period
+        start_tick = int(self.widget_renderer.start_tick)
+        end_tick = int(self.widget_renderer.end_tick)
+        from_tick = int(from_tick)
+
+        # The scan is chunked into doubling windows so a nearby change doesn't pay for unpacking the whole database.
+        wx.BeginBusyCursor()
+        try:
+            lo, hi = (from_tick + 1, end_tick) if forward else (start_tick, from_tick - 1)
+            while lo <= hi:
+                if forward:
+                    chunk_lo, chunk_hi = lo, min(lo + window, hi)
+                else:
+                    chunk_lo, chunk_hi = max(hi - window, lo), hi
+
+                vals = self.data_retriever.UnpackRange(chunk_lo, chunk_hi, [elem_path]).get(elem_path)
+                if vals:
+                    pairs = [(int(t), d) for t, d in zip(vals['TimeVals'], vals['DataVals']) if chunk_lo <= int(t) <= chunk_hi]
+                    for tick, data in sorted(pairs, key=lambda pair: pair[0], reverse=not forward):
+                        if is_match(data):
+                            return tick
+
+                if forward:
+                    lo = chunk_hi + 1
+                else:
+                    hi = chunk_lo - 1
+                window *= 2
+        finally:
+            wx.EndBusyCursor()
+
+        return None
+
     def MatchesActiveSearch(self, elem_path, nvps):
         """Whether the name/value pairs (a dict or a list of pairs) found at elem_path
         satisfy the active search, so that widgets can highlight them."""
