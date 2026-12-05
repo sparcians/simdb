@@ -103,10 +103,16 @@ class ArgosFrame(wx.Frame):
         self.menu_bar.Append(edit_menu, '&Edit')
         self.SetMenuBar(self.menu_bar)
 
-        # Ctrl-F opens the Search dialog. There is no menu item for it, so it needs its own accelerator.
+        # Ctrl-F opens the Search dialog and Ctrl-T the New Tab dialog. There are no menu items for them,
+        # so they need their own accelerators. A frame has a single accelerator table, so both live here.
         self._search_id = wx.NewIdRef()
+        self._add_tab_id = wx.NewIdRef()
         self.Bind(wx.EVT_MENU, self.__RunSearchDialog, id=self._search_id)
-        self.SetAcceleratorTable(wx.AcceleratorTable([(wx.ACCEL_CTRL, ord('F'), self._search_id)]))
+        self.Bind(wx.EVT_MENU, lambda event: self.inspector.ShowAddTabDialog(), id=self._add_tab_id)
+        self.SetAcceleratorTable(wx.AcceleratorTable([
+            (wx.ACCEL_CTRL, ord('F'), self._search_id),
+            (wx.ACCEL_CTRL, ord('T'), self._add_tab_id),
+        ]))
 
         # Layout
         sizer = wx.BoxSizer(wx.VERTICAL)
