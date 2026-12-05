@@ -39,13 +39,16 @@ class SchedulingLinesWidget(wx.Panel):
                  show_details=DEFAULT_SHOW_DETAILS, hide_empty_rows=DEFAULT_HIDE_EMPTY_ROWS, enable_tooltips=DEFAULT_ENABLE_TOOLTIPS,
                  show_did=DEFAULT_SHOW_DID, minimize_grid_cells=DEFAULT_MINIMIZE_GRID_CELLS,
                  use_rel_cyc_labels=DEFAULT_USE_REL_CYC_LABELS, show_grid_lines=DEFAULT_SHOW_GRID_LINES,
-                 grid_line_color=None):
+                 grid_line_color=None, show_all_overrides=None):
         super().__init__(parent)
         self.frame = frame
         self.num_samples_before = num_samples_before
         self.num_samples_after = num_samples_after
         self.show_detailed_queue_packets = show_details
         self.hide_empty_rows = hide_empty_rows
+        # Per-element overrides of hide_empty_rows: elem_path -> True to show all
+        # bins, False to hide never-filled bins. Elements not listed follow the global setting.
+        self.show_all_overrides = dict(show_all_overrides or {})
         self.enable_tooltips = enable_tooltips
         self.show_did = show_did
         self.minimize_grid_cells = minimize_grid_cells
@@ -155,6 +158,7 @@ class SchedulingLinesWidget(wx.Panel):
         settings['num_samples_after'] = self.num_samples_after
         settings['show_detailed_queue_packets'] = self.show_detailed_queue_packets
         settings['hide_empty_rows'] = self.hide_empty_rows
+        settings['show_all_overrides'] = dict(self.show_all_overrides)
         settings['enable_tooltips'] = self.enable_tooltips
         settings['show_did'] = self.show_did
         settings['minimize_grid_cells'] = self.minimize_grid_cells
@@ -192,6 +196,7 @@ class SchedulingLinesWidget(wx.Panel):
                 self.num_samples_after != settings['num_samples_after'] or \
                 self.show_detailed_queue_packets != settings['show_detailed_queue_packets'] or \
                 self.hide_empty_rows != settings['hide_empty_rows'] or \
+                self.show_all_overrides != settings.get('show_all_overrides', {}) or \
                 self.enable_tooltips != settings['enable_tooltips'] or \
                 self.show_did != settings['show_did'] or \
                 self.minimize_grid_cells != settings['minimize_grid_cells'] or \
@@ -207,6 +212,7 @@ class SchedulingLinesWidget(wx.Panel):
         self.num_samples_after = settings['num_samples_after']
         self.show_detailed_queue_packets = settings['show_detailed_queue_packets']
         self.hide_empty_rows = settings['hide_empty_rows']
+        self.show_all_overrides = dict(settings.get('show_all_overrides', {}))
         self.enable_tooltips = settings['enable_tooltips']
         self.show_did = settings['show_did']
         self.minimize_grid_cells = settings['minimize_grid_cells']
@@ -919,9 +925,11 @@ class SchedulingLinesWidget(wx.Panel):
         num_bins = self.frame.simhier.GetCapacityByCollectionID(collection_id)
         max_size = self.queue_max_sizes_by_collection_id.get(collection_id, 0)
 
-        # hide_empty_rows caps the row count at the queue's overall max size ever
-        # reached; otherwise every bin up to the full capacity is shown.
-        upper = max_size if self.hide_empty_rows else num_bins
+        # Hiding empty rows caps the row count at the queue's overall max size ever
+        # reached; otherwise every bin up to the full capacity is shown. The global
+        # hide_empty_rows setting can be overridden per element.
+        show_all = self.show_all_overrides.get(elem_path, not self.hide_empty_rows)
+        upper = num_bins if show_all else max_size
         bin_indices = set(range(upper))
 
         # Bins with a custom caption are always shown, even if never filled.
