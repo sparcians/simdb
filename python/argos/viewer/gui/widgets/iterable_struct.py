@@ -177,7 +177,7 @@ class IterableStruct(wx.Panel):
         if not any(nvps.values()):
             return
 
-        ShowSearchMenu(self.grid, self.frame, self.elem_path, nvps.items(), self.grid.GetColLabelValue(col))
+        ShowSearchMenu(self.grid, self.frame, nvps.items(), self.grid.GetColLabelValue(col))
 
     def __CreateSearchResult(self, nvps: OrderedDict, row: int):
         return self.SearchResult(self, nvps, row)
@@ -244,7 +244,7 @@ class IterableStruct(wx.Panel):
             widget_container.SetWidget(widget)
 
     class SearchResult:
-        def __init__(self, widget: IterableStruct, nvps: OrderedDict, row: int):
+        def __init__(self, widget: None, nvps: OrderedDict, row: int):
             self.widget = widget
             self.nvps = nvps
             self.row = row

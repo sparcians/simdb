@@ -9,8 +9,8 @@ class MyApp(wx.App):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--database", required=True, help="Path to the database file")
-    parser.add_argument("--layout-file", help="Path to the layout file (*.alf) to load")
+    parser.add_argument("--database", "-d", required=True, help="Path to the database file")
+    parser.add_argument("--layout-file", "-l", help="Path to the layout file (*.alf) to load")
     parser.add_argument("--read-only", action="store_true", default=False, help="Open in read-only mode")
     args = parser.parse_args()
 

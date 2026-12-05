@@ -941,20 +941,25 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
     SHOW_DID_LABEL = 'Show DID'
     MINIMIZE_GRID_CELLS_LABEL = 'Minimize grid cells'
     USE_REL_CYCLES_LABEL = 'Use relative cycles for column labels'
+    SHOW_GRID_LINES_LABEL = 'Show grid lines'
 
     def __init__(
         self, parent, frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
-        initial_captions, minimize_grid_cells, use_rel_cyc_labels,
+        initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines,
     ):
         self._num_samples_before = num_samples_before
         self._num_samples_after = num_samples_after
+        # Use wxPython's system default grid line color
+        sys_color = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRIDLINES)
+        self._grid_line_color = (sys_color.red, sys_color.green, sys_color.blue)
         chkboxes = [
             (self.SHOW_DETAILS_LABEL, show_details),
             (self.HIDE_EMPTY_ROWS_LABEL, hide_empty_rows),
             (self.ENABLE_TOOLTIPS_LABEL, enable_tooltips),
             (self.SHOW_DID_LABEL, show_did),
             (self.MINIMIZE_GRID_CELLS_LABEL, minimize_grid_cells),
-            (self.USE_REL_CYCLES_LABEL, use_rel_cyc_labels)
+            (self.USE_REL_CYCLES_LABEL, use_rel_cyc_labels),
+            (self.SHOW_GRID_LINES_LABEL, show_grid_lines)
         ]
         WidgetDataSelectionsDlg.__init__(
             self, parent, frame, elem_paths, queues_only=False, settings_chkboxes=chkboxes,
@@ -964,6 +969,7 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         self.ok_btn.Bind(wx.EVT_BUTTON, self.__OnOk)
 
     def _BuildSettingsArea(self, sizer):
+        # Add num samples spinners first
         assert 1 <= self._num_samples_before <= 200
         info_ticks_before = wx.StaticText(self, label='Num samples before current cycle:')
         self._spin_ticks_before = wx.SpinCtrl(
@@ -979,24 +985,42 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         gb_sizer = wx.GridBagSizer(vgap=10, hgap=12)
         gb_sizer.Add(info_ticks_before, pos=(0, 0), flag=wx.ALIGN_CENTER_VERTICAL)
         gb_sizer.Add(self._spin_ticks_before, pos=(0, 1), flag=wx.EXPAND)
-
         gb_sizer.Add(info_ticks_after, pos=(1, 0), flag=wx.ALIGN_CENTER_VERTICAL)
         gb_sizer.Add(self._spin_ticks_after, pos=(1, 1), flag=wx.EXPAND)
 
         sizer.Add(gb_sizer, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 5)
+        sizer.AddSpacer(10)
 
+        # Add parent's checkboxes (includes "Show grid lines")
         WidgetDataSelectionsDlg._BuildSettingsArea(self, sizer)
 
-        edit_captions_btn = wx.Button(self, label='Edit Captions')
+        # Add color picker button
+        self._grid_color_btn = wx.Button(self, label='Grid line color')
+        self._grid_color_btn.Bind(wx.EVT_BUTTON, self.__OnChooseGridLineColor)
+        sizer.Add(self._grid_color_btn, 0, wx.TOP | wx.LEFT, 5)
+
+        # Add edit captions button
+        edit_captions_btn = wx.Button(self, label='Edit captions')
         edit_captions_btn.Bind(wx.EVT_BUTTON, self.__OnEditCaptions)
-        sizer.AddSpacer(5)
-        sizer.Add(edit_captions_btn, 0, wx.LEFT, 5)
+        sizer.Add(edit_captions_btn, 0, wx.TOP | wx.LEFT, 5)
 
     def __OnEditCaptions(self, evt):
         dlg = CaptionsEditDlg(self, self.GetCustomCaptions())
         if dlg.ShowModal() == wx.ID_OK:
             self._SetCustomCaptions(dlg.GetCustomCaptions())
         dlg.Destroy()
+
+    def __OnChooseGridLineColor(self, evt):
+        colour = wx.Colour(*self._grid_line_color)
+        colour_data = wx.ColourData()
+        colour_data.SetColour(colour)
+        with wx.ColourDialog(self, colour_data) as colour_dlg:
+            if colour_dlg.ShowModal() == wx.ID_OK:
+                colour = colour_dlg.GetColourData().GetColour()
+                new_color = (colour.red, colour.green, colour.blue)
+                if new_color != self._grid_line_color:
+                    self._grid_line_color = new_color
+                    self._settings_chkboxes_by_label[self.SHOW_GRID_LINES_LABEL].SetValue(True)
 
     def _OnWidgetCheckbox(self, label, checked):
         pass
@@ -1046,6 +1070,14 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
     def use_rel_cyc_labels(self):
         return self.GetSettingCheckbox(self.USE_REL_CYCLES_LABEL)
 
+    @property
+    def show_grid_lines(self):
+        return self.GetSettingCheckbox(self.SHOW_GRID_LINES_LABEL)
+
+    @property
+    def grid_line_color(self):
+        return self._grid_line_color
+
     def __UpdateButtonStates(self, *args):
         WidgetDataSelectionsDlg.__UpdateButtonStates(self, *args)
 
@@ -1053,7 +1085,7 @@ SCHEDULING_LINES_HELP = """This widget gives a bird's-eye view of collected data
 
 You can show between 1 and 200 cycles before/after the current cycle, but the total before+after is capped at 250.
 
-The checkboxes are use to toggle the following:
+The checkboxes are used to toggle the following:
 
 - "Show detailed queue packets"
   * When checked, the data's expanded annotations at the current cycle will be displayed in the far right column.
@@ -1069,6 +1101,12 @@ The checkboxes are use to toggle the following:
 
 - "Minimize grid cells"
   * When checked, smaller fonts and smaller padding will be used to render the grid.
+
+- "Use relative cycle labels"
+  * When checked, the cycle labels in the grid will be shown relative to the current cycle rather than as absolute cycle numbers.
+
+- "Show grid lines"
+  * When checked, grid lines will be displayed in the widget, making it easier to distinguish individual cells.
 
 By default, the data captions in the far left column will be the full path e.g. "top.cpu.core0.decode.fetch_queue[3]", but you can edit the caption in this dialog. Replace the "Caption" with "Fetch Queue" to use shorter captions like "Fetch Queue[3]". Let's walk through a full example:
 

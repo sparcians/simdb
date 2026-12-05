@@ -181,7 +181,7 @@ class SummaryViews(wx.Panel):
         self.Layout()
 
     class SearchResult:
-        def __init__(self, widget: SummaryViews, elem_path: str, value_handler: DefaultStaticText):
+        def __init__(self, widget: None, elem_path: str, value_handler: DefaultStaticText):
             self.widget = widget
             self.elem_path = elem_path
             self.value_handler = value_handler
@@ -360,7 +360,7 @@ class SummaryGrid(wx.Panel):
                 self.UnsetToolTip()
 
         def __OnContextMenu(self, evt):
-            ShowSearchMenu(self, self.frame, self.elem_path, self.nvps)
+            ShowSearchMenu(self, self.frame, self.nvps)
 
         def SetSearchMatch(self, matches: bool):
             self.SetBackgroundColour(wx.Colour(255, 255, 0) if matches else wx.WHITE)

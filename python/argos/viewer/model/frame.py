@@ -99,14 +99,18 @@ class ArgosFrame(wx.Frame):
         self.Bind(wx.EVT_UPDATE_UI, self.__OnUpdateUndo, undo_item)
         self.Bind(wx.EVT_UPDATE_UI, self.__OnUpdateRedo, redo_item)
 
+        # The "\tCtrl+X" suffix in each label also registers the keyboard accelerator.
+        shortcuts_menu = wx.Menu()
+        search_item = shortcuts_menu.Append(wx.ID_ANY, '&Search\tCtrl+F', 'Search the collected data')
+        add_tab_item = shortcuts_menu.Append(wx.ID_ANY, 'Add &Tab\tCtrl+T', 'Add a new tab')
+
+        self.Bind(wx.EVT_MENU, self.__RunSearchDialog, search_item)
+        self.Bind(wx.EVT_MENU, lambda event: self.inspector.ShowAddTabDialog(), add_tab_item)
+
         self.menu_bar.Append(file_menu, '&File')
         self.menu_bar.Append(edit_menu, '&Edit')
+        self.menu_bar.Append(shortcuts_menu, '&Shortcuts')
         self.SetMenuBar(self.menu_bar)
-
-        # Ctrl-F opens the Search dialog. There is no menu item for it, so it needs its own accelerator.
-        self._search_id = wx.NewIdRef()
-        self.Bind(wx.EVT_MENU, self.__RunSearchDialog, id=self._search_id)
-        self.SetAcceleratorTable(wx.AcceleratorTable([(wx.ACCEL_CTRL, ord('F'), self._search_id)]))
 
         # Layout
         sizer = wx.BoxSizer(wx.VERTICAL)

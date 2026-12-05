@@ -367,6 +367,8 @@ class WidgetContainer(wx.Panel):
             show_did = self._widget.show_did
             minimize_grid_cells = self._widget.minimize_grid_cells
             use_rel_cyc_labels = self._widget.use_rel_cyc_labels
+            show_grid_lines = self._widget.show_grid_lines
+            grid_line_color = self._widget.grid_line_color
             initial_captions = self._widget.caption_mgr.GetCustomCaptions()
         else:
             elem_paths = []
@@ -378,12 +380,19 @@ class WidgetContainer(wx.Panel):
             show_did = SchedulingLinesWidget.DEFAULT_SHOW_DID
             minimize_grid_cells = SchedulingLinesWidget.DEFAULT_MINIMIZE_GRID_CELLS
             use_rel_cyc_labels = SchedulingLinesWidget.DEFAULT_USE_REL_CYC_LABELS
+            show_grid_lines = SchedulingLinesWidget.DEFAULT_SHOW_GRID_LINES
+            grid_line_color = SchedulingLinesWidget.GetDefaultGridLineColor()
             initial_captions = {}
 
         dlg = SchedulingLinesEditDlg(
             self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
-            initial_captions, minimize_grid_cells, use_rel_cyc_labels
+            initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines
         )
+        
+        # Set initial grid_line_color on dialog from existing widget
+        if isinstance(self._widget, SchedulingLinesWidget):
+            dlg._grid_line_color = self._widget.grid_line_color
+
         result = dlg.ShowModal()
         if result == wx.ID_OK:
             elem_paths = dlg.GetSelectedElemPaths()
@@ -395,8 +404,36 @@ class WidgetContainer(wx.Panel):
             show_did = dlg.show_did
             minimize_grid_cells = dlg.minimize_grid_cells
             use_rel_cyc_labels = dlg.use_rel_cyc_labels
+            show_grid_lines = dlg.show_grid_lines
+            grid_line_color = dlg.grid_line_color
+
+            # If only user settings changed (show_grid_lines, grid_line_color), apply without dirtying
+            if isinstance(self._widget, SchedulingLinesWidget):
+                widget = self._widget
+                old_show_grid_lines = widget.show_grid_lines
+                old_grid_line_color = widget.grid_line_color
+                
+                layout_params_changed = (
+                    elem_paths != widget.caption_mgr.GetAllMatchingElemPaths() or
+                    num_samples_before != widget.num_samples_before or
+                    num_samples_after != widget.num_samples_after or
+                    show_details != widget.show_detailed_queue_packets or
+                    hide_empty_rows != widget.hide_empty_rows or
+                    enable_tooltips != widget.enable_tooltips or
+                    show_did != widget.show_did or
+                    minimize_grid_cells != widget.minimize_grid_cells or
+                    use_rel_cyc_labels != widget.use_rel_cyc_labels
+                )
+                
+                if not layout_params_changed and (show_grid_lines != old_show_grid_lines or grid_line_color != old_grid_line_color):
+                    # Only user settings changed, apply without dirtying
+                    widget.ApplyUserSettings({'show_grid_lines': show_grid_lines, 'grid_line_color': grid_line_color})
+                    self.frame.view_settings.SaveUserSettings()
+                    return
+
+            # Layout parameters changed, need to recreate widget
             if len(elem_paths) > 0:
-                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels)
+                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color)
                 widget.caption_mgr.SetCustomCaptions(dlg.GetCustomCaptions())
                 widget.UpdateWidgetData(regenerate_grid=True)
                 self.SetWidget(widget)
