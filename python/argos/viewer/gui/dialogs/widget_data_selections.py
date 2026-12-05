@@ -1017,7 +1017,10 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         with wx.ColourDialog(self, colour_data) as colour_dlg:
             if colour_dlg.ShowModal() == wx.ID_OK:
                 colour = colour_dlg.GetColourData().GetColour()
-                self._grid_line_color = (colour.red, colour.green, colour.blue)
+                new_color = (colour.red, colour.green, colour.blue)
+                if new_color != self._grid_line_color:
+                    self._grid_line_color = new_color
+                    self._settings_chkboxes_by_label[self.SHOW_GRID_LINES_LABEL].SetValue(True)
 
     def _OnWidgetCheckbox(self, label, checked):
         pass
