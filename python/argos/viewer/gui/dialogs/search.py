@@ -14,6 +14,8 @@ class Search(wx.Dialog):
         self.data_constraints = wx.ComboBox(
             self, value=search_params, choices=list(frame.search_history),
             size=(400, -1), style=wx.CB_DROPDOWN | wx.TE_PROCESS_ENTER)
+        # Ghost text shown while the box is empty
+        self.data_constraints.SetHint('uid:123 opcode:0xdeadbeef')
         self.data_constraints.Bind(wx.EVT_TEXT, self.__ValidateFind)
         self.data_constraints.Bind(wx.EVT_COMBOBOX, self.__ValidateFind)
         self.data_constraints.Bind(wx.EVT_TEXT_ENTER, self.__OnEnter)
