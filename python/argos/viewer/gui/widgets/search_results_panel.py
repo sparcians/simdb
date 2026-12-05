@@ -69,6 +69,11 @@ class SearchResultsPanel(wx.Panel):
         for name in self.COLUMNS:
             self.list_ctrl.AppendColumn(name)
         self.list_ctrl.Bind(wx.EVT_LIST_ITEM_ACTIVATED, self.__OnItemActivated)
+        self.list_ctrl.Bind(wx.EVT_LIST_COL_CLICK, self.__OnColumnClicked)
+
+        # Rows are sorted by the 'tick' column (lo-to-hi) until a header is clicked.
+        self._sort_col = self.COLUMNS.index('tick')
+        self._sort_ascending = True
 
         # Rows are the widget results followed by the database results.
         self._widget_entries = []
@@ -181,8 +186,34 @@ class SearchResultsPanel(wx.Panel):
             if is_db and self.on_go_to_db_result:
                 self.on_go_to_db_result(entry[0])
 
+    def __OnColumnClicked(self, event):
+        col = event.GetColumn()
+        if col == self._sort_col:
+            self._sort_ascending = not self._sort_ascending
+        else:
+            self._sort_col = col
+            self._sort_ascending = True
+        self.__Render()
+
+    def __SortKey(self, row):
+        # Numbers sort numerically (and before text) so that columns like tick/cyc
+        # aren't ordered lexically. Ties keep their original (widget, then database) order.
+        entry = row[1]
+        if self._sort_col == 0:
+            value = entry[8]
+        elif self._sort_col == len(self.COLUMNS) - 1:
+            value = ' '.join(f'{name}({val})' for name, val in entry[6])
+        else:
+            value = entry[self._sort_col - 1]
+
+        try:
+            return (0, float(value), '')
+        except (TypeError, ValueError):
+            return (1, 0.0, str(value).lower())
+
     def __Render(self):
         rows = [(False, e) for e in self._widget_entries] + [(True, e) for e in self._db_entries]
+        rows.sort(key=self.__SortKey, reverse=not self._sort_ascending)
         self._row_entries = rows
 
         # Rows with the same field names are assumed to share a struct type, and are
@@ -216,6 +247,7 @@ class SearchResultsPanel(wx.Panel):
                 self.list_ctrl.SetItem(row, col, str(value))
 
         self.__FitColumns()
+        self.__ShowSortIndicator()
 
         self.title_text.SetLabel(f'Search results ({len(rows)})')
         self.Layout()
@@ -278,3 +310,8 @@ class SearchResultsPanel(wx.Panel):
             self.list_ctrl.SetColumnWidth(col, wx.LIST_AUTOSIZE_USEHEADER)
             header_width = self.list_ctrl.GetColumnWidth(col)
             self.list_ctrl.SetColumnWidth(col, max(content_width, header_width))
+
+    def __ShowSortIndicator(self):
+        # Only available in newer wxPython versions.
+        if hasattr(self.list_ctrl, 'ShowSortIndicator'):
+            self.list_ctrl.ShowSortIndicator(self._sort_col, self._sort_ascending)
