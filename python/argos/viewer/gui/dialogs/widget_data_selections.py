@@ -1012,8 +1012,9 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
 
     def __OnChooseGridLineColor(self, evt):
         colour = wx.Colour(*self._grid_line_color)
-        with wx.ColourDialog(self, wx.ColourData()) as colour_dlg:
-            colour_dlg.GetColourData().SetColour(colour)
+        colour_data = wx.ColourData()
+        colour_data.SetColour(colour)
+        with wx.ColourDialog(self, colour_data) as colour_dlg:
             if colour_dlg.ShowModal() == wx.ID_OK:
                 colour = colour_dlg.GetColourData().GetColour()
                 self._grid_line_color = (colour.red, colour.green, colour.blue)
