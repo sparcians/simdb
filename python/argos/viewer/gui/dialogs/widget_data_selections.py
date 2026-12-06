@@ -283,12 +283,20 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         # ListCtrl has no per-cell tooltips, so set the control's tooltip based on the hovered cell
         item, _, col = self.selections_list.HitTestSubItem(evt.GetPosition())
         tooltip = ''
-        if item != wx.NOT_FOUND and col >= self.__SpinColStart() and self.selections_list.GetItemText(item, col) == self.SPIN_NA_TEXT:
-            tooltip = self.SPIN_NA_TOOLTIP
+        spin_col_idx = col - self.__SpinColStart()
+        if item != wx.NOT_FOUND and 0 <= spin_col_idx < len(self._spin_columns):
+            path = self.selections_list.GetItemText(item, 0)
+            if self._spin_columns[spin_col_idx].GetValue(path) is not None:
+                tooltip = self.__SpinRangeTooltip(path, spin_col_idx)
+            elif path:
+                tooltip = self.SPIN_NA_TOOLTIP
         if tooltip != self._list_tooltip:
             self._list_tooltip = tooltip
             self.selections_list.SetToolTip(tooltip if tooltip else None)
         evt.Skip()
+
+    def __SpinRangeTooltip(self, path, col_idx):
+        return 'Min: 1, Max: {}'.format(self._spin_columns[col_idx].get_max(path))
 
     def __BeginSpinCellEdit(self, item, col_idx):
         if item >= self.selections_list.GetItemCount():
@@ -325,6 +333,11 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             inner_text.Bind(wx.EVT_TEXT_ENTER, self.__OnSpinEditEnter)
             inner_text.Bind(wx.EVT_KILL_FOCUS, self.__OnSpinEditKillFocus)
         self._spin_edit_ctrl.SetFocus()
+        # Child tooltips of the composite SpinCtrl may not display where the list's own does,
+        # so the list's hover tooltip (__OnListMotion) shows the same text
+        tooltip = self.__SpinRangeTooltip(path, col_idx)
+        for window in [self._spin_edit_ctrl, *self._spin_edit_ctrl.GetChildren()]:
+            window.SetToolTip(tooltip)
 
     @staticmethod
     def __GetSpinEditInnerText(ctrl):
