@@ -39,7 +39,7 @@ class SchedulingLinesWidget(wx.Panel):
                  show_details=DEFAULT_SHOW_DETAILS, hide_empty_rows=DEFAULT_HIDE_EMPTY_ROWS, enable_tooltips=DEFAULT_ENABLE_TOOLTIPS,
                  show_did=DEFAULT_SHOW_DID, minimize_grid_cells=DEFAULT_MINIMIZE_GRID_CELLS,
                  use_rel_cyc_labels=DEFAULT_USE_REL_CYC_LABELS, show_grid_lines=DEFAULT_SHOW_GRID_LINES,
-                 grid_line_color=None, show_all_overrides=None, reverse_bins_paths=None):
+                 grid_line_color=None, show_all_overrides=None, reverse_bins_paths=None, focus_bins_overrides=None):
         super().__init__(parent)
         self.frame = frame
         self.num_samples_before = num_samples_before
@@ -51,6 +51,9 @@ class SchedulingLinesWidget(wx.Panel):
         self.show_all_overrides = dict(show_all_overrides or {})
         # Elements whose bins are listed in ascending order instead of the default descending order
         self.reverse_bins_paths = sorted(reverse_bins_paths or [])
+        # Per-element number of focus bins (1 to the queue's capacity). Elements not listed
+        # use the queue's capacity.
+        self.focus_bins_overrides = dict(focus_bins_overrides or {})
         self.enable_tooltips = enable_tooltips
         self.show_did = show_did
         self.minimize_grid_cells = minimize_grid_cells
@@ -162,6 +165,7 @@ class SchedulingLinesWidget(wx.Panel):
         settings['hide_empty_rows'] = self.hide_empty_rows
         settings['show_all_overrides'] = dict(self.show_all_overrides)
         settings['reverse_bins_paths'] = list(self.reverse_bins_paths)
+        settings['focus_bins_overrides'] = dict(self.focus_bins_overrides)
         settings['enable_tooltips'] = self.enable_tooltips
         settings['show_did'] = self.show_did
         settings['minimize_grid_cells'] = self.minimize_grid_cells
@@ -201,6 +205,7 @@ class SchedulingLinesWidget(wx.Panel):
                 self.hide_empty_rows != settings['hide_empty_rows'] or \
                 self.show_all_overrides != settings.get('show_all_overrides', {}) or \
                 self.reverse_bins_paths != sorted(settings.get('reverse_bins_paths', [])) or \
+                self.focus_bins_overrides != settings.get('focus_bins_overrides', {}) or \
                 self.enable_tooltips != settings['enable_tooltips'] or \
                 self.show_did != settings['show_did'] or \
                 self.minimize_grid_cells != settings['minimize_grid_cells'] or \
@@ -218,6 +223,7 @@ class SchedulingLinesWidget(wx.Panel):
         self.hide_empty_rows = settings['hide_empty_rows']
         self.show_all_overrides = dict(settings.get('show_all_overrides', {}))
         self.reverse_bins_paths = sorted(settings.get('reverse_bins_paths', []))
+        self.focus_bins_overrides = dict(settings.get('focus_bins_overrides', {}))
         self.enable_tooltips = settings['enable_tooltips']
         self.show_did = settings['show_did']
         self.minimize_grid_cells = settings['minimize_grid_cells']
