@@ -3,6 +3,7 @@ from collections import OrderedDict
 from viewer.gui.copy_path_menu import ShowCopyPathMenu
 from viewer.gui.search_menu import ShowSearchMenu, ShowDisabledSearchMenu
 from viewer.gui.widgets.grid import Grid
+from viewer.gui.search_marker import SearchMarker
 
 class SchedulingLinesWidget(wx.Panel):
     DEFAULT_TICKS_BEFORE = 10
@@ -278,6 +279,23 @@ class SchedulingLinesWidget(wx.Panel):
 
     def GetSearchResultSourceName(self):
         return 'Scheduling Lines'
+
+    def ShowSearchResult(self, result):
+        """Marks the result's cell. Returns False if the cell no longer holds that result."""
+        row, col = result.row, result.col
+        if not self.grid or not (0 <= row < self.grid.GetNumberRows() and 0 <= col < self.grid.GetNumberCols()):
+            return False
+
+        found = self.__FindStructAtCell(row, col)
+        if not found or found[0] != result.elem_path:
+            return False
+
+        if OrderedDict((k, str(v)) for k, v in found[1]) != result.nvps:
+            return False
+
+        rect = SearchMarker.GridCellsRect(self.grid, (row, col), (row, col))
+        SearchMarker.Show(self.grid.GetGridWindow(), rect)
+        return True
 
     def __CreateSearchResult(self, elem_path: str, nvps: dict, row: int, col: int, bin_idx):
         caption = self.__GetCustomCaption(elem_path, bin_idx)

@@ -36,6 +36,9 @@ class SearchResultsPanel(wx.Panel):
         self.on_search_db = None
         self.on_go_to_db_result = None
 
+        # on_show_widget_result(result) is called when an on-screen result is double-clicked.
+        self.on_show_widget_result = None
+
         self.db_start = wx.TextCtrl(self, size=(80, 22))
         self.db_start.SetHint('start')
         self.db_end = wx.TextCtrl(self, size=(80, 22))
@@ -108,11 +111,13 @@ class SearchResultsPanel(wx.Panel):
 
     def ShowResults(self, entries: list, search_text: str = '', rerun_search=None):
         """Show one row per entry, where each entry is a
-        (tick, cyc, clock, path, caption, source, data, color, tag) tuple.
+        (tick, cyc, clock, path, caption, source, data, color, tag, result) tuple.
 
         'data' is a list of (name, value) pairs. It is shown as 'name(value)' pairs
         padded so that the same field lines up across rows with the same field names.
         'color' and 'tag' are the row's auto-color and auto-tag, shown in the first column.
+        'result' is the search result object, which is handed to on_show_widget_result
+        when an on-screen row is double-clicked.
 
         'search_text' describes what was searched for, and 'rerun_search' is called
         by the Refresh button to run the same search again.
@@ -183,8 +188,11 @@ class SearchResultsPanel(wx.Panel):
         row = event.GetIndex()
         if 0 <= row < len(self._row_entries):
             is_db, entry = self._row_entries[row]
-            if is_db and self.on_go_to_db_result:
-                self.on_go_to_db_result(entry[0])
+            if is_db:
+                if self.on_go_to_db_result:
+                    self.on_go_to_db_result(entry[0])
+            elif self.on_show_widget_result:
+                self.on_show_widget_result(entry[9])
 
     def __OnColumnClicked(self, event):
         col = event.GetColumn()

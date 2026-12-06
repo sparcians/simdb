@@ -3,6 +3,7 @@ from collections.abc import Iterable
 from collections import OrderedDict
 from viewer.gui.copy_path_menu import BindCopyPathMenu
 from viewer.gui.search_menu import ShowSearchMenu
+from viewer.gui.search_marker import SearchMarker
 from viewer.gui.dialogs.widget_data_selections import WidgetDataSelectionsDlg
 from viewer.gui.widgets.grid import Grid
 from viewer.gui.widgets.static_text import DefaultStaticText
@@ -158,6 +159,23 @@ class IterableStruct(wx.Panel):
 
     def GetSearchResultSourceName(self):
         return 'Queue Inspector'
+
+    def ShowSearchResult(self, result):
+        """Marks the result's row. Returns False if the row no longer holds that result."""
+        row = result.row
+        if not 0 <= row < self.grid.GetNumberRows() or not self.grid.IsRowShown(row):
+            return False
+
+        if self.__GetNameValuePairs(row) != result.nvps:
+            return False
+
+        labelled_cols = [c for c in range(self.grid.GetNumberCols()) if self.grid.GetColLabelValue(c)]
+        if not labelled_cols:
+            return False
+
+        rect = SearchMarker.GridCellsRect(self.grid, (row, labelled_cols[0]), (row, labelled_cols[-1]))
+        SearchMarker.Show(self.grid.GetGridWindow(), rect)
+        return True
 
     def __GetNameValuePairs(self, row: int):
         nvps = OrderedDict()

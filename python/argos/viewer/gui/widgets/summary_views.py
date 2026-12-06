@@ -3,6 +3,7 @@ from collections import OrderedDict
 from viewer.model.data_deserializers import StructDeserializer
 from viewer.gui.copy_path_menu import BindCopyPathMenu
 from viewer.gui.search_menu import ShowSearchMenu
+from viewer.gui.search_marker import SearchMarker
 from viewer.gui.dialogs.widget_data_selections import SummaryViewsEditDlg
 from viewer.gui.widgets.scheduling_lines import CaptionManager
 from viewer.gui.widgets.static_text import DefaultStaticText
@@ -128,6 +129,29 @@ class SummaryViews(wx.Panel):
 
     def GetSearchResultSourceName(self):
         return 'Watchlist'
+
+    def ShowSearchResult(self, result):
+        """Scrolls to and marks the result's value. Returns False if it is no longer shown."""
+        handler = result.value_handler
+        if not self.summary or not handler or self.summary.value_handlers.get(result.elem_path) is not handler:
+            return False
+
+        if Search.NormalizeDataConstraints(handler.GetLabel()) != result.nvps:
+            return False
+
+        scroller = self.summary_scroller
+        def GetRect():
+            return wx.Rect(scroller.ScreenToClient(handler.GetScreenPosition()), handler.GetSize())
+
+        rect = GetRect()
+        if not wx.Rect(scroller.GetClientSize()).Contains(rect):
+            x, y = scroller.CalcUnscrolledPosition(rect.x, rect.y)
+            x_unit, y_unit = scroller.GetScrollPixelsPerUnit()
+            scroller.Scroll(max(0, x - 20) // max(1, x_unit), max(0, y - 20) // max(1, y_unit))
+            rect = GetRect()
+
+        SearchMarker.Show(scroller, rect)
+        return True
 
     def __CreateSearchResult(self, elem_path: str, value_handler: DefaultStaticText):
         return self.SearchResult(self, elem_path, value_handler)

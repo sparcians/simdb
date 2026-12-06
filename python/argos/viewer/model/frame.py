@@ -71,6 +71,7 @@ class ArgosFrame(wx.Frame):
         self.search_results_panel.validate_db_range = self.__ValidateDatabaseRange
         self.search_results_panel.on_search_db = self.RunDatabaseSearch
         self.search_results_panel.on_go_to_db_result = self.__GoToDatabaseResult
+        self.search_results_panel.on_show_widget_result = self.__ShowWidgetResult
 
         self.menu_bar = wx.MenuBar()
         file_menu = wx.Menu()
@@ -364,6 +365,25 @@ class ArgosFrame(wx.Frame):
             tick = tick // period * period
         self.widget_renderer.GoToTick(tick)
 
+    def __ShowWidgetResult(self, result):
+        # Switch to the tab holding the result's widget, then let the widget scroll to and
+        # mark it. The marker is deferred so that it is drawn after the tab has been shown.
+        for tab in self.inspector.tabs:
+            if any(wc.GetWidget() is result.widget for wc in tab.GetWidgetContainers()):
+                self.inspector.SelectTab(tab)
+                wx.CallAfter(self.__MarkWidgetResult, result)
+                return
+
+        self.__ReportStaleWidgetResult()
+
+    def __MarkWidgetResult(self, result):
+        if not result.widget or not result.widget.ShowSearchResult(result):
+            self.__ReportStaleWidgetResult()
+
+    def __ReportStaleWidgetResult(self):
+        wx.MessageBox('This result is no longer on screen. Press Refresh to rerun the search.',
+                      'Search results', wx.OK | wx.ICON_INFORMATION, self)
+
     INITIAL_CHANGE_SCAN_CYCLES = 1000
 
     def FindNextTick(self, elem_path, from_tick, forward, is_match):
@@ -650,7 +670,7 @@ class ArgosFrame(wx.Frame):
 
             caption = getattr(r, 'caption', '')
 
-            entries.append((tick, cycle, clock_name, r.elem_path, caption, source, data, color, tag))
+            entries.append((tick, cycle, clock_name, r.elem_path, caption, source, data, color, tag, r))
 
         return entries
 
