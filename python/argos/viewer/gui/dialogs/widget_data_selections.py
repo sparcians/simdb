@@ -273,20 +273,23 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         self.__PopupTreeContextMenu(self.hier_tree, item)
 
     def __MoveSelectedElemUp(self, evt):
-        selected_rows = self.__GetListCtrlSelectedRows()
-        assert len(selected_rows) == 1
-        src_row = selected_rows[0]
-        assert src_row > 0
-        dst_row = src_row - 1
-        self.__SwapListCtrlItems(src_row, dst_row)
+        self.__MoveSelectedElems(-1)
 
     def __MoveSelectedElemDown(self, evt):
+        self.__MoveSelectedElems(1)
+
+    def __MoveSelectedElems(self, delta):
+        # Each selected row swaps with its neighbour unless that neighbour is selected too
+        # (or there is none), so a block of rows stuck at an end stays put while the other
+        # selected rows still move. Rows are visited leading-edge first so they never collide.
         selected_rows = self.__GetListCtrlSelectedRows()
-        assert len(selected_rows) == 1
-        src_row = selected_rows[0]
-        dst_row = src_row + 1
-        assert dst_row < self.selections_list.GetItemCount()
-        self.__SwapListCtrlItems(src_row, dst_row)
+        if delta > 0:
+            selected_rows.reverse()
+
+        for src_row in selected_rows:
+            dst_row = src_row + delta
+            if 0 <= dst_row < self.selections_list.GetItemCount() and not self.selections_list.IsSelected(dst_row):
+                self.__SwapListCtrlItems(src_row, dst_row)
 
     def __SwapListCtrlItems(self, src_row, dst_row):
         src_text = self.selections_list.GetItemText(src_row)
@@ -410,20 +413,10 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         else:
             self.remove_row_btn.Disable()
 
-        if list_ctrl_count <= 1 or len(selected_rows) > 1 or len(selected_rows) == 0:
-            self.move_up_btn.Disable()
-            self.move_down_btn.Disable()
-        else:
-            selected_row = selected_rows[0]
-            if selected_row == 0:
-                self.move_up_btn.Disable()
-                self.move_down_btn.Enable()
-            elif selected_row == list_ctrl_count - 1:
-                self.move_up_btn.Enable()
-                self.move_down_btn.Disable()
-            else:
-                self.move_up_btn.Enable()
-                self.move_down_btn.Enable()
+        # A direction is available if any selected row has an unselected row next to it that way.
+        selected = set(selected_rows)
+        self.move_up_btn.Enable(any(row > 0 and row - 1 not in selected for row in selected_rows))
+        self.move_down_btn.Enable(any(row < list_ctrl_count - 1 and row + 1 not in selected for row in selected_rows))
 
     def __GetListCtrlSelectedRows(self):
         rows = []
