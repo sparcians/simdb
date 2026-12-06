@@ -666,9 +666,6 @@ class SchedulingLinesWidget(wx.Panel):
     def __RasterizeAllCells(self):
         self._detailed_pkt_tooltips = {}
 
-        # Rows are highlighted again below for any that match the active search.
-        for row in range(self._num_data_rows):
-            self.grid.SetCellBackgroundColour(row, 0, (255, 255, 255))
         if self.enable_tooltips and self._bad_path_rows:
             max_data_col = self.grid.GetNumberCols() - 1
             if self.show_detailed_queue_packets:
@@ -831,15 +828,13 @@ class SchedulingLinesWidget(wx.Panel):
         self.Refresh()
 
     def HighlightSearchMatch(self, row, cols):
-        """Draws a 2px black border around the given cells (keeping their colours) and
-        highlights the row's label in yellow, for data matching the active search."""
+        """Draws a 2px black border around the given cells (keeping their colours),
+        for data matching the active search."""
         for col in cols:
             if (row, col) not in self._search_cell_borders:
                 self._search_cell_borders[(row, col)] = (
                     self.grid.GetCellBorderWidth(row, col), self.grid.GetCellBorderSide(row, col))
             self.grid.SetCellBorder(row, col, 2, wx.ALL)
-
-        self.grid.SetCellBackgroundColour(row, 0, (255, 255, 0))
 
     def __RerouteUnpackedDataToRasterizer(self, time_val, elem_path, bin_idx, annos):
         key = (elem_path, bin_idx)
