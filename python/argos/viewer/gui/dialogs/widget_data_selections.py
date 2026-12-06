@@ -1,5 +1,6 @@
 import wx, re
 from functools import partial
+from viewer.gui.widgets.scheduling_lines import SchedulingLinesWidget
 
 class CheckboxColumn:
     """Per-path checkbox column of the selections list. Paths without an
@@ -26,16 +27,47 @@ class CheckboxColumn:
             if checked != self.default and path in selected_paths
         }
 
+class SpinColumn:
+    """Per-path integer column of the selections list, edited with a SpinCtrl.
+    The value ranges from 1 to get_max(path) and defaults to that maximum.
+    Paths without a maximum (e.g. non-queues) have no value."""
+
+    def __init__(self, label, width, get_max, initial_values=None):
+        self.label = label
+        self.width = width
+        self.get_max = get_max
+        self.values = dict(initial_values or {})
+
+    def GetValue(self, path):
+        max_val = self.get_max(path)
+        if not max_val:
+            return None
+        return min(max(self.values.get(path, max_val), 1), max_val)
+
+    def SetValue(self, path, value):
+        self.values[path] = value
+
+    def GetOverrides(self, selected_paths):
+        # Only values that differ from the default (the maximum) are meaningful
+        overrides = {}
+        for path in selected_paths:
+            value = self.GetValue(path)
+            if value is not None and value != self.get_max(path):
+                overrides[path] = value
+        return overrides
+
 class WidgetDataSelectionsDlg(wx.Dialog):
+    SPIN_NA_TEXT = 'n/a'
+    SPIN_NA_TOOLTIP = 'This is not a container'
 
     def __init__(
         self, parent, frame, elem_paths, queues_only=False, single_selection=False,
         settings_chkboxes=None, title="Edit Data Selections",
         editable_captions=False, initial_captions=None,
-        dlg_help_text=None, checkbox_columns=None,
+        dlg_help_text=None, checkbox_columns=None, spin_columns=None,
     ):
         assert not editable_captions or not single_selection
-        assert not checkbox_columns or editable_captions
+        assert not (checkbox_columns or spin_columns) or editable_captions
 
         _, screen_h = wx.GetDisplaySize()
         super().__init__(parent, title=title, size=(1000, int(screen_h * 0.75)))
@@ -48,6 +80,12 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         self._captions_by_path = dict(initial_captions or {})
         # Columns of checkboxes placed after the caption column (column index 2 and up)
         self._checkbox_columns = list(checkbox_columns or [])
+        # Columns of SpinCtrls placed after the checkbox columns
+        self._spin_columns = list(spin_columns or [])
+        self._spin_edit_ctrl = None
+        self._spin_edit_item = None
+        self._spin_edit_col_idx = None
+        self._list_tooltip = ''
         self._caption_edit_ctrl = None
         self._caption_edit_item = None
         self._path_edit_ctrl = None
@@ -91,11 +129,13 @@ class WidgetDataSelectionsDlg(wx.Dialog):
 
         if not single_selection:
             self.selections_list = wx.ListCtrl(self, style=wx.LC_REPORT)
-            if self._checkbox_columns:
+            if self._checkbox_columns or self._spin_columns:
                 self.selections_list.InsertColumn(0, 'Current Selections', width=300)
                 self.selections_list.InsertColumn(1, 'Caption', width=120)
                 for i, col in enumerate(self._checkbox_columns):
                     self.selections_list.InsertColumn(2 + i, col.label, width=col.width, format=wx.LIST_FORMAT_CENTER)
+                for i, col in enumerate(self._spin_columns):
+                    self.selections_list.InsertColumn(self.__SpinColStart() + i, col.label, width=col.width, format=wx.LIST_FORMAT_LEFT)
             elif self._editable_captions:
                 self.selections_list.InsertColumn(0, 'Current Selections', width=400)
                 self.selections_list.InsertColumn(1, 'Caption', width=150)
@@ -154,8 +194,10 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             self.selections_list.Bind(wx.EVT_LIST_ITEM_SELECTED, self.__UpdateButtonStates)
             self.selections_list.Bind(wx.EVT_LIST_ITEM_DESELECTED, self.__UpdateButtonStates)
             self.selections_list.Bind(wx.EVT_LEFT_DCLICK, self.__OnListCellDoubleClick)
-            if self._checkbox_columns:
+            if self._checkbox_columns or self._spin_columns:
                 self.selections_list.Bind(wx.EVT_LEFT_DOWN, self.__OnListLeftDown)
+            if self._spin_columns:
+                self.selections_list.Bind(wx.EVT_MOTION, self.__OnListMotion)
         else:
             self.hier_tree.Bind(wx.EVT_TREE_SEL_CHANGED, self.__OnTreeSelectionChanged)
 
@@ -197,29 +239,162 @@ class WidgetDataSelectionsDlg(wx.Dialog):
     def GetCheckboxColumnOverrides(self, col_idx):
         return self._checkbox_columns[col_idx].GetOverrides(set(self._selected_paths))
 
+    def GetSpinColumnOverrides(self, col_idx):
+        return self._spin_columns[col_idx].GetOverrides(set(self._selected_paths))
+
     def _SetCheckboxColumnDefault(self, col_idx, default):
         self._checkbox_columns[col_idx].default = default
         if not self._single_selection:
             for item in range(self.selections_list.GetItemCount()):
-                self.__UpdateCheckboxCells(item)
+                self.__UpdateColumnCells(item)
 
-    def __UpdateCheckboxCells(self, item):
+    def __SpinColStart(self):
+        return 2 + len(self._checkbox_columns)
+
+    def __UpdateColumnCells(self, item):
         path = self.selections_list.GetItemText(item, 0)
         for i, col in enumerate(self._checkbox_columns):
             self.selections_list.SetItem(item, 2 + i, col.CHECKED if col.IsChecked(path) else col.UNCHECKED)
+        for i, col in enumerate(self._spin_columns):
+            value = col.GetValue(path)
+            if value is None:
+                text = self.SPIN_NA_TEXT if path else ''
+            else:
+                text = str(value)
+            self.selections_list.SetItem(item, self.__SpinColStart() + i, text)
 
     def __ToggleCheckbox(self, item, col_idx):
         path = self.selections_list.GetItemText(item, 0)
         if not path:
             return
         self._checkbox_columns[col_idx].Toggle(path)
-        self.__UpdateCheckboxCells(item)
+        self.__UpdateColumnCells(item)
 
     def __OnListLeftDown(self, evt):
         item, _, col = self.selections_list.HitTestSubItem(evt.GetPosition())
         if item != wx.NOT_FOUND and 2 <= col < 2 + len(self._checkbox_columns):
             self.__ToggleCheckbox(item, col - 2)
+        elif item != wx.NOT_FOUND and self.__SpinColStart() <= col < self.__SpinColStart() + len(self._spin_columns):
+            # Deferred so the list's own handling of this click doesn't steal focus from the editor
+            wx.CallAfter(self.__BeginSpinCellEdit, item, col - self.__SpinColStart())
         evt.Skip()
+
+    def __OnListMotion(self, evt):
+        # ListCtrl has no per-cell tooltips, so set the control's tooltip based on the hovered cell
+        item, _, col = self.selections_list.HitTestSubItem(evt.GetPosition())
+        tooltip = ''
+        spin_col_idx = col - self.__SpinColStart()
+        if item != wx.NOT_FOUND and 0 <= spin_col_idx < len(self._spin_columns):
+            path = self.selections_list.GetItemText(item, 0)
+            if self._spin_columns[spin_col_idx].GetValue(path) is not None:
+                tooltip = self.__SpinRangeTooltip(path, spin_col_idx)
+            elif path:
+                tooltip = self.SPIN_NA_TOOLTIP
+        if tooltip != self._list_tooltip:
+            self._list_tooltip = tooltip
+            self.selections_list.SetToolTip(tooltip if tooltip else None)
+        evt.Skip()
+
+    def __SpinRangeTooltip(self, path, col_idx):
+        return 'Min: 1, Max: {}'.format(self._spin_columns[col_idx].get_max(path))
+
+    def __BeginSpinCellEdit(self, item, col_idx):
+        if item >= self.selections_list.GetItemCount():
+            return
+        if self._spin_edit_ctrl is not None and (item, col_idx) == (self._spin_edit_item, self._spin_edit_col_idx):
+            return
+
+        self.__CommitCaptionEdit()
+        self.__CommitPathEdit()
+        self.__DestroySpinEditCtrl()
+
+        path = self.selections_list.GetItemText(item, 0)
+        col = self._spin_columns[col_idx]
+        value = col.GetValue(path)
+        if value is None:
+            return
+
+        rect = wx.Rect()
+        self.selections_list.GetSubItemRect(item, self.__SpinColStart() + col_idx, rect)
+        self._spin_edit_item = item
+        self._spin_edit_col_idx = col_idx
+        self._spin_edit_ctrl = wx.SpinCtrl(
+            self.selections_list, min=1, max=col.get_max(path), initial=value,
+            style=wx.SP_ARROW_KEYS | wx.TE_PROCESS_ENTER,
+            pos=rect.GetTopLeft(), size=rect.GetSize(),
+        )
+        self._spin_edit_ctrl.Bind(wx.EVT_SPINCTRL, self.__OnSpinEditChanged)
+        self._spin_edit_ctrl.Bind(wx.EVT_TEXT, self.__OnSpinEditChanged)
+        self._spin_edit_ctrl.Bind(wx.EVT_TEXT_ENTER, self.__OnSpinEditEnter)
+        self._spin_edit_ctrl.Bind(wx.EVT_KILL_FOCUS, self.__OnSpinEditKillFocus)
+        # Where the platform's SpinCtrl is a composite, keyboard focus and Enter go to its inner text field
+        inner_text = self.__GetSpinEditInnerText(self._spin_edit_ctrl)
+        if inner_text is not None:
+            inner_text.Bind(wx.EVT_TEXT_ENTER, self.__OnSpinEditEnter)
+            inner_text.Bind(wx.EVT_KILL_FOCUS, self.__OnSpinEditKillFocus)
+        self._spin_edit_ctrl.SetFocus()
+        # Child tooltips of the composite SpinCtrl may not display where the list's own does,
+        # so the list's hover tooltip (__OnListMotion) shows the same text
+        tooltip = self.__SpinRangeTooltip(path, col_idx)
+        for window in [self._spin_edit_ctrl, *self._spin_edit_ctrl.GetChildren()]:
+            window.SetToolTip(tooltip)
+
+    @staticmethod
+    def __GetSpinEditInnerText(ctrl):
+        for child in ctrl.GetChildren():
+            if isinstance(child, wx.TextCtrl):
+                return child
+        return None
+
+    def __OnSpinEditChanged(self, evt):
+        if self.__IsCurrentSpinEditEvent(evt):
+            self._CommitSpinEdit()
+        evt.Skip()
+
+    def _CommitSpinEdit(self):
+        # Typed text is not reflected by SpinCtrl.GetValue() until the editor syncs
+        # (e.g. on some platforms not even after Enter), so read the text field itself.
+        ctrl = self._spin_edit_ctrl
+        if ctrl is None:
+            return
+
+        value = ctrl.GetValue()
+        inner_text = self.__GetSpinEditInnerText(ctrl)
+        if inner_text is not None:
+            try:
+                value = min(max(int(inner_text.GetValue().strip()), ctrl.GetMin()), ctrl.GetMax())
+            except ValueError:
+                pass
+
+        path = self.selections_list.GetItemText(self._spin_edit_item, 0)
+        self._spin_columns[self._spin_edit_col_idx].SetValue(path, value)
+        self.__UpdateColumnCells(self._spin_edit_item)
+
+    def __IsCurrentSpinEditEvent(self, evt):
+        # A closed editor lingers until its deferred Destroy runs and may still
+        # send events; those must not close the editor that replaced it.
+        ctrl = self._spin_edit_ctrl
+        obj = evt.GetEventObject()
+        return ctrl is not None and (obj is ctrl or obj is self.__GetSpinEditInnerText(ctrl))
+
+    def __OnSpinEditEnter(self, evt):
+        if self.__IsCurrentSpinEditEvent(evt):
+            self.__DestroySpinEditCtrl()
+
+    def __OnSpinEditKillFocus(self, evt):
+        if self.__IsCurrentSpinEditEvent(evt):
+            self.__DestroySpinEditCtrl()
+        evt.Skip()
+
+    def __DestroySpinEditCtrl(self):
+        self._CommitSpinEdit()
+        ctrl = self._spin_edit_ctrl
+        self._spin_edit_ctrl = None
+        self._spin_edit_item = None
+        self._spin_edit_col_idx = None
+        if ctrl is not None:
+            ctrl.Hide()
+            wx.CallAfter(ctrl.Destroy)
 
     def _BuildSettingsArea(self, sizer):
         if not self._settings_chkboxes:
@@ -229,9 +404,9 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             chkbox = wx.CheckBox(self, label=label)
             chkbox.SetValue(checked)
             if i == 0:
-                sizer.Add(chkbox)
+                sizer.Add(chkbox, 0, wx.LEFT, 5)
             else:
-                sizer.Add(chkbox, 0, wx.TOP, 5)
+                sizer.Add(chkbox, 0, wx.TOP | wx.LEFT, 5)
             chkbox.Bind(wx.EVT_CHECKBOX, partial(self.__OnSettingsCheckbox, label=label))
             self._settings_chkboxes_by_label[label] = chkbox
 
@@ -273,22 +448,27 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         self.__PopupTreeContextMenu(self.hier_tree, item)
 
     def __MoveSelectedElemUp(self, evt):
-        selected_rows = self.__GetListCtrlSelectedRows()
-        assert len(selected_rows) == 1
-        src_row = selected_rows[0]
-        assert src_row > 0
-        dst_row = src_row - 1
-        self.__SwapListCtrlItems(src_row, dst_row)
+        self.__MoveSelectedElems(-1)
 
     def __MoveSelectedElemDown(self, evt):
+        self.__MoveSelectedElems(1)
+
+    def __MoveSelectedElems(self, delta):
+        # Each selected row swaps with its neighbour unless that neighbour is selected too
+        # (or there is none), so a block of rows stuck at an end stays put while the other
+        # selected rows still move. Rows are visited leading-edge first so they never collide.
         selected_rows = self.__GetListCtrlSelectedRows()
-        assert len(selected_rows) == 1
-        src_row = selected_rows[0]
-        dst_row = src_row + 1
-        assert dst_row < self.selections_list.GetItemCount()
-        self.__SwapListCtrlItems(src_row, dst_row)
+        if delta > 0:
+            selected_rows.reverse()
+
+        for src_row in selected_rows:
+            dst_row = src_row + delta
+            if 0 <= dst_row < self.selections_list.GetItemCount() and not self.selections_list.IsSelected(dst_row):
+                self.__SwapListCtrlItems(src_row, dst_row)
 
     def __SwapListCtrlItems(self, src_row, dst_row):
+        # Commit and close the editor before rows change places
+        self.__DestroySpinEditCtrl()
         src_text = self.selections_list.GetItemText(src_row)
         dst_text = self.selections_list.GetItemText(dst_row)
         self.selections_list.SetItemText(dst_row, src_text)
@@ -305,8 +485,8 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             self.selections_list.SetItem(dst_row, 1, src_caption)
             self.selections_list.SetItem(src_row, 1, dst_caption)
 
-        self.__UpdateCheckboxCells(src_row)
-        self.__UpdateCheckboxCells(dst_row)
+        self.__UpdateColumnCells(src_row)
+        self.__UpdateColumnCells(dst_row)
 
         self.selections_list.EnsureVisible(dst_row)
 
@@ -410,20 +590,10 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         else:
             self.remove_row_btn.Disable()
 
-        if list_ctrl_count <= 1 or len(selected_rows) > 1 or len(selected_rows) == 0:
-            self.move_up_btn.Disable()
-            self.move_down_btn.Disable()
-        else:
-            selected_row = selected_rows[0]
-            if selected_row == 0:
-                self.move_up_btn.Disable()
-                self.move_down_btn.Enable()
-            elif selected_row == list_ctrl_count - 1:
-                self.move_up_btn.Enable()
-                self.move_down_btn.Disable()
-            else:
-                self.move_up_btn.Enable()
-                self.move_down_btn.Enable()
+        # A direction is available if any selected row has an unselected row next to it that way.
+        selected = set(selected_rows)
+        self.move_up_btn.Enable(any(row > 0 and row - 1 not in selected for row in selected_rows))
+        self.move_down_btn.Enable(any(row < list_ctrl_count - 1 and row + 1 not in selected for row in selected_rows))
 
     def __GetListCtrlSelectedRows(self):
         rows = []
@@ -480,6 +650,7 @@ class WidgetDataSelectionsDlg(wx.Dialog):
 
         self.selections_list.Freeze()
         try:
+            self.__DestroySpinEditCtrl()
             self.selections_list.DeleteAllItems()
             self._list_indices_by_path = {}
 
@@ -487,7 +658,7 @@ class WidgetDataSelectionsDlg(wx.Dialog):
                 idx = self.selections_list.InsertItem(self.selections_list.GetItemCount(), path)
                 if self._editable_captions:
                     self.selections_list.SetItem(idx, 1, self._captions_by_path.get(path, '<default>'))
-                self.__UpdateCheckboxCells(idx)
+                self.__UpdateColumnCells(idx)
                 self._list_indices_by_path[path] = idx
         finally:
             self.selections_list.Thaw()
@@ -503,10 +674,14 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         elif 2 <= col < 2 + len(self._checkbox_columns):
             # The second click of a double-click arrives here instead of as a left-down
             self.__ToggleCheckbox(item, col - 2)
+        elif self.__SpinColStart() <= col < self.__SpinColStart() + len(self._spin_columns):
+            # Editing already began on the first click's left-down
+            pass
         else:
             evt.Skip()
 
     def __BeginCaptionCellEdit(self, item):
+        self.__DestroySpinEditCtrl()
         self.__CommitPathEdit()
         self.__CommitCaptionEdit()
 
@@ -569,7 +744,7 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         idx = self.selections_list.InsertItem(self.selections_list.GetItemCount(), '')
         if self._editable_captions:
             self.selections_list.SetItem(idx, 1, '<default>')
-        self.__UpdateCheckboxCells(idx)
+        self.__UpdateColumnCells(idx)
         self.selections_list.EnsureVisible(idx)
         self.__BeginPathCellEdit(idx)
 
@@ -584,6 +759,7 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             self.__RemoveListRow(item)
 
     def __BeginPathCellEdit(self, item):
+        self.__DestroySpinEditCtrl()
         self.__CommitCaptionEdit()
         self.__CommitPathEdit()
 
@@ -656,7 +832,10 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             for col in self._checkbox_columns:
                 if old_value in col.states:
                     col.states[value] = col.states.pop(old_value)
-        self.__UpdateCheckboxCells(item)
+        for col in self._spin_columns:
+            if old_value and old_value != value and old_value in col.values:
+                col.values[value] = col.values.pop(old_value)
+        self.__UpdateColumnCells(item)
 
         self.__DestroyPathEditCtrl()
         self.__UpdateButtonStates()
@@ -677,6 +856,7 @@ class WidgetDataSelectionsDlg(wx.Dialog):
     def __RemoveListRow(self, item):
         if item is None or item < 0 or item >= self.selections_list.GetItemCount():
             return
+        self.__DestroySpinEditCtrl()
         path = self.selections_list.GetItemText(item, 0)
         if path and path in self._selected_paths:
             self._selected_paths.remove(path)
@@ -1020,14 +1200,17 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
     SHOW_GRID_LINES_LABEL = 'Show grid lines'
     SHOW_ALL_COL = 0
     REVERSE_BINS_COL = 1
+    FOCUS_BINS_COL = 0
 
     def __init__(
         self, parent, frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
         initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines,
-        show_all_overrides=None, reverse_bins_paths=None,
+        show_all_overrides=None, reverse_bins_paths=None, focus_bins_overrides=None,
+        unfocused_bin_height=SchedulingLinesWidget.DEFAULT_UNFOCUSED_BIN_HEIGHT,
     ):
         self._num_samples_before = num_samples_before
         self._num_samples_after = num_samples_after
+        self._unfocused_bin_height = unfocused_bin_height
         # Use wxPython's system default grid line color
         sys_color = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRIDLINES)
         self._grid_line_color = (sys_color.red, sys_color.green, sys_color.blue)
@@ -1046,6 +1229,9 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
             dlg_help_text=SCHEDULING_LINES_HELP, checkbox_columns=[
                 CheckboxColumn('Show All', 80, default=not hide_empty_rows, initial_states=show_all_overrides),
                 CheckboxColumn('Reverse Bins', 100, initial_states={p: True for p in reverse_bins_paths or []}),
+            ],
+            spin_columns=[
+                SpinColumn('Focus Bins', 90, frame.simhier.GetCapacityByElemPath, initial_values=focus_bins_overrides),
             ],
         )
         self.ok_btn.Bind(wx.EVT_BUTTON, self.__OnOk)
@@ -1075,6 +1261,17 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
 
         # Add parent's checkboxes (includes "Show grid lines")
         WidgetDataSelectionsDlg._BuildSettingsArea(self, sizer)
+
+        # Add unfocused bin height spinner
+        unfocused_height_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        unfocused_height_label = wx.StaticText(self, label='Unfocused bin height:')
+        self._spin_unfocused_bin_height = wx.SpinCtrl(
+            self, min=SchedulingLinesWidget.MIN_UNFOCUSED_BIN_HEIGHT, max=SchedulingLinesWidget.MAX_UNFOCUSED_BIN_HEIGHT,
+            initial=self._unfocused_bin_height,
+        )
+        unfocused_height_sizer.Add(unfocused_height_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 12)
+        unfocused_height_sizer.Add(self._spin_unfocused_bin_height, 0)
+        sizer.Add(unfocused_height_sizer, 0, wx.TOP | wx.LEFT, 10)
 
         # Add color picker button
         self._grid_color_btn = wx.Button(self, label='Grid line color')
@@ -1116,7 +1313,16 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
     def reverse_bins_paths(self):
         return sorted(self.GetCheckboxColumnOverrides(self.REVERSE_BINS_COL))
 
+    @property
+    def focus_bins_overrides(self):
+        return self.GetSpinColumnOverrides(self.FOCUS_BINS_COL)
+
+    @property
+    def unfocused_bin_height(self):
+        return self._spin_unfocused_bin_height.GetValue()
+
     def __OnOk(self, evt):
+        self._CommitSpinEdit()
         num_samples_before = self._spin_ticks_before.GetValue()
         num_samples_after = self._spin_ticks_after.GetValue()
         if num_samples_before + num_samples_after > 250:
@@ -1187,6 +1393,10 @@ The checkboxes are used to toggle the following:
 
 - "Reverse Bins" (column in the list of selections, unchecked by default)
   * When checked for an element, its bins are listed in ascending order ("foo[0]", "foo[1]", "foo[2]") instead of the default descending order ("foo[2]", "foo[1]", "foo[0]").
+
+- "Focus Bins" (column in the list of selections, defaults to the queue's capacity)
+  * Click the cell to edit it. The value ranges from 1 to the queue's capacity. It shows "n/a" for elements that are not queues.
+  * Bins 0 through (Focus Bins - 1) are drawn as regular cells with a color and letter. All other bins are drawn as thin, color-only rows ("Unfocused bin height" sets their height in pixels, 2 to 8, default 6). Their tooltips still work, and their captions are shown as tooltips on the caption column.
 
 - "Enable tooltips"
   * When checked, hovering over any colored grid cell will show a tooltip with that data's expanded annotations at that cycle.

@@ -366,6 +366,8 @@ class WidgetContainer(wx.Panel):
             initial_captions = self._widget.caption_mgr.GetCustomCaptions()
             show_all_overrides = self._widget.show_all_overrides
             reverse_bins_paths = self._widget.reverse_bins_paths
+            focus_bins_overrides = self._widget.focus_bins_overrides
+            unfocused_bin_height = self._widget.unfocused_bin_height
         else:
             elem_paths = []
             num_samples_before = SchedulingLinesWidget.DEFAULT_TICKS_BEFORE
@@ -381,16 +383,31 @@ class WidgetContainer(wx.Panel):
             initial_captions = {}
             show_all_overrides = {}
             reverse_bins_paths = []
+            focus_bins_overrides = {}
+            unfocused_bin_height = SchedulingLinesWidget.DEFAULT_UNFOCUSED_BIN_HEIGHT
 
         dlg = SchedulingLinesEditDlg(
             self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
             initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines,
-            show_all_overrides, reverse_bins_paths,
+            show_all_overrides, reverse_bins_paths, focus_bins_overrides, unfocused_bin_height,
         )
         
         # Set initial grid_line_color on dialog from existing widget
         if isinstance(self._widget, SchedulingLinesWidget):
             dlg._grid_line_color = self._widget.grid_line_color
+
+        # Everything in the dialog that affects the layout; comparing it before/after
+        # tells us whether pressing OK actually changed anything
+        def GetLayoutState():
+            return (
+                dlg.GetSelectedElemPaths(), dlg.GetCustomCaptions(),
+                dlg.num_samples_before, dlg.num_samples_after,
+                dlg.show_details, dlg.hide_empty_rows, dlg.enable_tooltips, dlg.show_did,
+                dlg.minimize_grid_cells, dlg.use_rel_cyc_labels,
+                dlg.show_all_overrides, dlg.reverse_bins_paths, dlg.focus_bins_overrides, dlg.unfocused_bin_height,
+            )
+
+        initial_layout_state = GetLayoutState()
 
         result = dlg.ShowModal()
         if result == wx.ID_OK:
@@ -407,36 +424,22 @@ class WidgetContainer(wx.Panel):
             grid_line_color = dlg.grid_line_color
             show_all_overrides = dlg.show_all_overrides
             reverse_bins_paths = dlg.reverse_bins_paths
+            focus_bins_overrides = dlg.focus_bins_overrides
+            unfocused_bin_height = dlg.unfocused_bin_height
 
-            # If only user settings changed (show_grid_lines, grid_line_color), apply without dirtying
-            if isinstance(self._widget, SchedulingLinesWidget):
+            # If no layout parameters changed, only apply user settings (show_grid_lines,
+            # grid_line_color) without dirtying or recreating the widget
+            if isinstance(self._widget, SchedulingLinesWidget) and GetLayoutState() == initial_layout_state:
                 widget = self._widget
-                old_show_grid_lines = widget.show_grid_lines
-                old_grid_line_color = widget.grid_line_color
-                
-                layout_params_changed = (
-                    elem_paths != widget.caption_mgr.GetAllMatchingElemPaths() or
-                    num_samples_before != widget.num_samples_before or
-                    num_samples_after != widget.num_samples_after or
-                    show_details != widget.show_detailed_queue_packets or
-                    hide_empty_rows != widget.hide_empty_rows or
-                    show_all_overrides != widget.show_all_overrides or
-                    reverse_bins_paths != widget.reverse_bins_paths or
-                    enable_tooltips != widget.enable_tooltips or
-                    show_did != widget.show_did or
-                    minimize_grid_cells != widget.minimize_grid_cells or
-                    use_rel_cyc_labels != widget.use_rel_cyc_labels
-                )
-                
-                if not layout_params_changed and (show_grid_lines != old_show_grid_lines or grid_line_color != old_grid_line_color):
-                    # Only user settings changed, apply without dirtying
+                if show_grid_lines != widget.show_grid_lines or grid_line_color != widget.grid_line_color:
                     widget.ApplyUserSettings({'show_grid_lines': show_grid_lines, 'grid_line_color': grid_line_color})
                     self.frame.view_settings.SaveUserSettings()
-                    return
+                dlg.Destroy()
+                return
 
             # Layout parameters changed, need to recreate widget
             if len(elem_paths) > 0:
-                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color, show_all_overrides, reverse_bins_paths)
+                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color, show_all_overrides, reverse_bins_paths, focus_bins_overrides, unfocused_bin_height)
                 widget.caption_mgr.SetCustomCaptions(dlg.GetCustomCaptions())
                 widget.UpdateWidgetData(regenerate_grid=True)
                 self.SetWidget(widget)

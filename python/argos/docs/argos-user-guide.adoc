@@ -457,7 +457,12 @@ struct's element path).
 * *Watchlist*: right-click a struct's value. (Integer, simple, and container
   values have no search menu.)
 * *Scheduling Lines*: right-click a data cell (or the detailed packet column)
-  that holds a struct. The menu lists all of that struct's fields.
+  that holds a struct. The menu lists all of that struct's fields. Any data
+  cell of a collected path, including an empty one, also offers *Go to
+  previous cycle where this changes* and *Go to next cycle where this
+  changes*. These move playback so that the cycle where the data changes to a
+  different value appears in the column you clicked. Going to or from an
+  empty cell is not a change; only a different non-empty value counts.
 
 The *Queue Utilizations* widget has no search menu.
 

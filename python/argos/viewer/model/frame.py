@@ -70,7 +70,8 @@ class ArgosFrame(wx.Frame):
         self.search_results_panel.on_hide = self.__OnSearchResultsHidden
         self.search_results_panel.validate_db_range = self.__ValidateDatabaseRange
         self.search_results_panel.on_search_db = self.RunDatabaseSearch
-        self.search_results_panel.on_go_to_db_result = self.__GoToDatabaseResult
+        self.search_results_panel.on_go_to_db_result = self.__GoToResultTick
+        self.search_results_panel.on_show_widget_result = self.__ShowWidgetResult
 
         self.menu_bar = wx.MenuBar()
         file_menu = wx.Menu()
@@ -356,13 +357,88 @@ class ArgosFrame(wx.Frame):
             return str(ex)
         return None
 
-    def __GoToDatabaseResult(self, tick):
+    def __GoToResultTick(self, tick):
         # With a clock selected we go to that clock's cycle, otherwise to the exact tick.
         tick = int(tick)
         period = self.__GetSelectedClockPeriod()
         if period:
             tick = tick // period * period
         self.widget_renderer.GoToTick(tick)
+
+    def __ShowWidgetResult(self, result, tick):
+        # Switch to the tab holding the result's widget and go to the result's tick, then let
+        # the widget scroll to and mark the result. The marker is deferred so that it is drawn
+        # after the tab has been shown and the widgets have updated.
+        for tab in self.inspector.tabs:
+            if any(wc.GetWidget() is result.widget for wc in tab.GetWidgetContainers()):
+                self.inspector.SelectTab(tab)
+                self.__GoToResultTick(tick)
+                wx.CallAfter(self.__MarkWidgetResult, result)
+                return
+
+        self.__ReportStaleWidgetResult()
+
+    def __MarkWidgetResult(self, result):
+        # Moving to another tick rebuilds what the widget shows, so the result is looked up again.
+        current = self.__FindCurrentWidgetResult(result)
+        if not current or not current.widget.ShowSearchResult(current):
+            self.__ReportStaleWidgetResult()
+
+    def __FindCurrentWidgetResult(self, result):
+        if not result.widget or self._active_search is None:
+            return None
+
+        def Key(r):
+            return (r.elem_path, list(r.nvps.items()), getattr(r, 'tick', None), getattr(r, 'row', None))
+
+        key = Key(result)
+        for candidate in result.widget.CreateSearchResults(*self._active_search) or []:
+            if Key(candidate) == key:
+                return candidate
+
+        return None
+
+    def __ReportStaleWidgetResult(self):
+        wx.MessageBox('This result is no longer on screen. Press Refresh to rerun the search.',
+                      'Search results', wx.OK | wx.ICON_INFORMATION, self)
+
+    INITIAL_CHANGE_SCAN_CYCLES = 1000
+
+    def FindNextTick(self, elem_path, from_tick, forward, is_match):
+        """Scans the database away from from_tick (exclusive) for the nearest collected tick
+        at which is_match(data) is true for elem_path. Returns None if there is none."""
+        period = self.__GetSelectedClockPeriod() or 1
+        window = self.INITIAL_CHANGE_SCAN_CYCLES * period
+        start_tick = int(self.widget_renderer.start_tick)
+        end_tick = int(self.widget_renderer.end_tick)
+        from_tick = int(from_tick)
+
+        # The scan is chunked into doubling windows so a nearby change doesn't pay for unpacking the whole database.
+        wx.BeginBusyCursor()
+        try:
+            lo, hi = (from_tick + 1, end_tick) if forward else (start_tick, from_tick - 1)
+            while lo <= hi:
+                if forward:
+                    chunk_lo, chunk_hi = lo, min(lo + window, hi)
+                else:
+                    chunk_lo, chunk_hi = max(hi - window, lo), hi
+
+                vals = self.data_retriever.UnpackRange(chunk_lo, chunk_hi, [elem_path]).get(elem_path)
+                if vals:
+                    pairs = [(int(t), d) for t, d in zip(vals['TimeVals'], vals['DataVals']) if chunk_lo <= int(t) <= chunk_hi]
+                    for tick, data in sorted(pairs, key=lambda pair: pair[0], reverse=not forward):
+                        if is_match(data):
+                            return tick
+
+                if forward:
+                    lo = chunk_hi + 1
+                else:
+                    hi = chunk_lo - 1
+                window *= 2
+        finally:
+            wx.EndBusyCursor()
+
+        return None
 
     def MatchesActiveSearch(self, elem_path, nvps):
         """Whether the name/value pairs (a dict or a list of pairs) found at elem_path
@@ -612,7 +688,7 @@ class ArgosFrame(wx.Frame):
 
             caption = getattr(r, 'caption', '')
 
-            entries.append((tick, cycle, clock_name, r.elem_path, caption, source, data, color, tag))
+            entries.append((tick, cycle, clock_name, r.elem_path, caption, source, data, color, tag, r))
 
         return entries
 

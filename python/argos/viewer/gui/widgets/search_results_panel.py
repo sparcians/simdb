@@ -31,10 +31,13 @@ class SearchResultsPanel(wx.Panel):
 
         # Database search. validate_db_range(start, end, unit) returns an error string
         # (or None if valid), on_search_db(start, end, unit) runs the search, and
-        # on_go_to_db_result(tick) is called when a database result is double-clicked.
+        # on_go_to_db_result(tick) is called when a database result is clicked.
         self.validate_db_range = None
         self.on_search_db = None
         self.on_go_to_db_result = None
+
+        # on_show_widget_result(result, tick) is called when an on-screen result is clicked.
+        self.on_show_widget_result = None
 
         self.db_start = wx.TextCtrl(self, size=(80, 22))
         self.db_start.SetHint('start')
@@ -68,7 +71,13 @@ class SearchResultsPanel(wx.Panel):
         self.__SizeElapsedText(mono_font)
         for name in self.COLUMNS:
             self.list_ctrl.AppendColumn(name)
-        self.list_ctrl.Bind(wx.EVT_LIST_ITEM_ACTIVATED, self.__OnItemActivated)
+        self.list_ctrl.Bind(wx.EVT_LIST_ITEM_SELECTED, self.__OnItemSelected)
+        self.list_ctrl.Bind(wx.EVT_LEFT_DOWN, self.__OnLeftDown)
+        self.list_ctrl.Bind(wx.EVT_LIST_COL_CLICK, self.__OnColumnClicked)
+
+        # Rows are sorted by the 'tick' column (lo-to-hi) until a header is clicked.
+        self._sort_col = self.COLUMNS.index('tick')
+        self._sort_ascending = True
 
         # Rows are the widget results followed by the database results.
         self._widget_entries = []
@@ -103,11 +112,13 @@ class SearchResultsPanel(wx.Panel):
 
     def ShowResults(self, entries: list, search_text: str = '', rerun_search=None):
         """Show one row per entry, where each entry is a
-        (tick, cyc, clock, path, caption, source, data, color, tag) tuple.
+        (tick, cyc, clock, path, caption, source, data, color, tag, result) tuple.
 
         'data' is a list of (name, value) pairs. It is shown as 'name(value)' pairs
         padded so that the same field lines up across rows with the same field names.
         'color' and 'tag' are the row's auto-color and auto-tag, shown in the first column.
+        'result' is the search result object, which is handed to on_show_widget_result
+        (along with the tick) when an on-screen row is clicked.
 
         'search_text' describes what was searched for, and 'rerun_search' is called
         by the Refresh button to run the same search again.
@@ -174,15 +185,57 @@ class SearchResultsPanel(wx.Panel):
         if self.on_search_db:
             self.on_search_db(*self.GetDatabaseRange())
 
-    def __OnItemActivated(self, event):
-        row = event.GetIndex()
+    def __OnItemSelected(self, event):
+        self.__ActivateRow(event.GetIndex())
+
+    def __OnLeftDown(self, event):
+        # Clicking the already-selected row doesn't raise a selection event, but should still go to it.
+        row, _ = self.list_ctrl.HitTest(event.GetPosition())
+        if row != wx.NOT_FOUND and self.list_ctrl.IsSelected(row):
+            self.__ActivateRow(row)
+        event.Skip()
+
+    def __ActivateRow(self, row):
         if 0 <= row < len(self._row_entries):
             is_db, entry = self._row_entries[row]
-            if is_db and self.on_go_to_db_result:
-                self.on_go_to_db_result(entry[0])
+            if is_db:
+                if self.on_go_to_db_result:
+                    self.on_go_to_db_result(entry[0])
+            elif self.on_show_widget_result:
+                self.on_show_widget_result(entry[9], entry[0])
+
+            # Switching tabs and updating widgets takes the keyboard focus, which would
+            # stop the arrow keys from moving to the next result.
+            wx.CallAfter(self.list_ctrl.SetFocus)
+
+    def __OnColumnClicked(self, event):
+        col = event.GetColumn()
+        if col == self._sort_col:
+            self._sort_ascending = not self._sort_ascending
+        else:
+            self._sort_col = col
+            self._sort_ascending = True
+        self.__Render()
+
+    def __SortKey(self, row):
+        # Numbers sort numerically (and before text) so that columns like tick/cyc
+        # aren't ordered lexically. Ties keep their original (widget, then database) order.
+        entry = row[1]
+        if self._sort_col == 0:
+            value = entry[8]
+        elif self._sort_col == len(self.COLUMNS) - 1:
+            value = ' '.join(f'{name}({val})' for name, val in entry[6])
+        else:
+            value = entry[self._sort_col - 1]
+
+        try:
+            return (0, float(value), '')
+        except (TypeError, ValueError):
+            return (1, 0.0, str(value).lower())
 
     def __Render(self):
         rows = [(False, e) for e in self._widget_entries] + [(True, e) for e in self._db_entries]
+        rows.sort(key=self.__SortKey, reverse=not self._sort_ascending)
         self._row_entries = rows
 
         # Rows with the same field names are assumed to share a struct type, and are
@@ -216,6 +269,7 @@ class SearchResultsPanel(wx.Panel):
                 self.list_ctrl.SetItem(row, col, str(value))
 
         self.__FitColumns()
+        self.__ShowSortIndicator()
 
         self.title_text.SetLabel(f'Search results ({len(rows)})')
         self.Layout()
@@ -278,3 +332,8 @@ class SearchResultsPanel(wx.Panel):
             self.list_ctrl.SetColumnWidth(col, wx.LIST_AUTOSIZE_USEHEADER)
             header_width = self.list_ctrl.GetColumnWidth(col)
             self.list_ctrl.SetColumnWidth(col, max(content_width, header_width))
+
+    def __ShowSortIndicator(self):
+        # Only available in newer wxPython versions.
+        if hasattr(self.list_ctrl, 'ShowSortIndicator'):
+            self.list_ctrl.ShowSortIndicator(self._sort_col, self._sort_ascending)
