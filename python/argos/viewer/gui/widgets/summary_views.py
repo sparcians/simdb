@@ -150,7 +150,7 @@ class SummaryViews(wx.Panel):
             scroller.Scroll(max(0, x - 20) // max(1, x_unit), max(0, y - 20) // max(1, y_unit))
             rect = GetRect()
 
-        SearchMarker.Show(scroller, rect)
+        SearchMarker.Show(scroller, rect, [handler.GetBackgroundColour()])
         return True
 
     def __CreateSearchResult(self, elem_path: str, value_handler: DefaultStaticText):

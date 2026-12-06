@@ -173,8 +173,9 @@ class IterableStruct(wx.Panel):
         if not labelled_cols:
             return False
 
-        rect = SearchMarker.GridCellsRect(self.grid, (row, labelled_cols[0]), (row, labelled_cols[-1]))
-        SearchMarker.Show(self.grid.GetGridWindow(), rect)
+        first_cell, last_cell = (row, labelled_cols[0]), (row, labelled_cols[-1])
+        rect = SearchMarker.GridCellsRect(self.grid, first_cell, last_cell)
+        SearchMarker.Show(self.grid.GetGridWindow(), rect, SearchMarker.GridCellsColors(self.grid, first_cell, last_cell))
         return True
 
     def __GetNameValuePairs(self, row: int):

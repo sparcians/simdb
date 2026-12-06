@@ -294,7 +294,7 @@ class SchedulingLinesWidget(wx.Panel):
             return False
 
         rect = SearchMarker.GridCellsRect(self.grid, (row, col), (row, col))
-        SearchMarker.Show(self.grid.GetGridWindow(), rect)
+        SearchMarker.Show(self.grid.GetGridWindow(), rect, SearchMarker.GridCellsColors(self.grid, (row, col), (row, col)))
         return True
 
     def __CreateSearchResult(self, elem_path: str, nvps: dict, row: int, col: int, bin_idx):
