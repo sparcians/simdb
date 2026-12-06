@@ -25,7 +25,8 @@ class SchedulingLinesWidget(wx.Panel):
     DEFAULT_GRID_LINE_COLOR = None  # Will be computed dynamically
 
     # Extra blank row appended below the real data rows, inside the grid's own
-    # scrollable area. Some platforms/themes intercept mouse-motion events near
+    # scrollable area. Its height is this value plus the horizontal scrollbar's
+    # height (see __RasterizeAllCells). Some platforms/themes intercept mouse-motion events near
     # the bottom edge of a grid that needs horizontal (but not vertical)
     # scrolling, in order to reveal a horizontal scrollbar on hover; that
     # interception can otherwise swallow the hover events needed to show
@@ -847,9 +848,14 @@ class SchedulingLinesWidget(wx.Panel):
 
         # AutoSize() (and the minimized-row-height logic above) size every row,
         # including the trailing tooltip-buffer row, based on its (empty)
-        # content; pin it back to its intended height afterwards so it always
-        # provides enough hover room beneath the last real row of data.
-        self.grid.SetRowSize(self._num_data_rows, self.TOOLTIP_ROW_SPACER_HEIGHT)
+        # content; pin it back to its intended height afterwards. A horizontal
+        # scrollbar overlays the bottom of the grid when the columns don't fit,
+        # so the buffer must be taller than the scrollbar to keep the last real
+        # row of data fully visible and hoverable. The height is set explicitly,
+        # not left to the grid's minimum row height, which the non-focus rows
+        # lower.
+        scrollbar_height = wx.SystemSettings.GetMetric(wx.SYS_HSCROLL_Y, self.grid)
+        self.grid.SetRowSize(self._num_data_rows, max(scrollbar_height, 0) + self.TOOLTIP_ROW_SPACER_HEIGHT)
         self.__SetNonFocusRowHeights()
 
         self.Layout()
