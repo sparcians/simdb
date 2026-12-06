@@ -367,6 +367,7 @@ class WidgetContainer(wx.Panel):
             show_all_overrides = self._widget.show_all_overrides
             reverse_bins_paths = self._widget.reverse_bins_paths
             focus_bins_overrides = self._widget.focus_bins_overrides
+            unfocused_bin_height = self._widget.unfocused_bin_height
         else:
             elem_paths = []
             num_samples_before = SchedulingLinesWidget.DEFAULT_TICKS_BEFORE
@@ -383,11 +384,12 @@ class WidgetContainer(wx.Panel):
             show_all_overrides = {}
             reverse_bins_paths = []
             focus_bins_overrides = {}
+            unfocused_bin_height = SchedulingLinesWidget.DEFAULT_UNFOCUSED_BIN_HEIGHT
 
         dlg = SchedulingLinesEditDlg(
             self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
             initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines,
-            show_all_overrides, reverse_bins_paths, focus_bins_overrides,
+            show_all_overrides, reverse_bins_paths, focus_bins_overrides, unfocused_bin_height,
         )
         
         # Set initial grid_line_color on dialog from existing widget
@@ -402,7 +404,7 @@ class WidgetContainer(wx.Panel):
                 dlg.num_samples_before, dlg.num_samples_after,
                 dlg.show_details, dlg.hide_empty_rows, dlg.enable_tooltips, dlg.show_did,
                 dlg.minimize_grid_cells, dlg.use_rel_cyc_labels,
-                dlg.show_all_overrides, dlg.reverse_bins_paths, dlg.focus_bins_overrides,
+                dlg.show_all_overrides, dlg.reverse_bins_paths, dlg.focus_bins_overrides, dlg.unfocused_bin_height,
             )
 
         initial_layout_state = GetLayoutState()
@@ -423,6 +425,7 @@ class WidgetContainer(wx.Panel):
             show_all_overrides = dlg.show_all_overrides
             reverse_bins_paths = dlg.reverse_bins_paths
             focus_bins_overrides = dlg.focus_bins_overrides
+            unfocused_bin_height = dlg.unfocused_bin_height
 
             # If no layout parameters changed, only apply user settings (show_grid_lines,
             # grid_line_color) without dirtying or recreating the widget
@@ -433,9 +436,10 @@ class WidgetContainer(wx.Panel):
                     self.frame.view_settings.SaveUserSettings()
                 dlg.Destroy()
                 return
+
             # Layout parameters changed, need to recreate widget
             if len(elem_paths) > 0:
-                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color, show_all_overrides, reverse_bins_paths, focus_bins_overrides)
+                widget = SchedulingLinesWidget(self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color, show_all_overrides, reverse_bins_paths, focus_bins_overrides, unfocused_bin_height)
                 widget.caption_mgr.SetCustomCaptions(dlg.GetCustomCaptions())
                 widget.UpdateWidgetData(regenerate_grid=True)
                 self.SetWidget(widget)

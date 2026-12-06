@@ -1,5 +1,6 @@
 import wx, re
 from functools import partial
+from viewer.gui.widgets.scheduling_lines import SchedulingLinesWidget
 
 class CheckboxColumn:
     """Per-path checkbox column of the selections list. Paths without an
@@ -318,30 +319,68 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         self._spin_edit_ctrl.Bind(wx.EVT_TEXT, self.__OnSpinEditChanged)
         self._spin_edit_ctrl.Bind(wx.EVT_TEXT_ENTER, self.__OnSpinEditEnter)
         self._spin_edit_ctrl.Bind(wx.EVT_KILL_FOCUS, self.__OnSpinEditKillFocus)
+        # Where the platform's SpinCtrl is a composite, keyboard focus and Enter go to its inner text field
+        inner_text = self.__GetSpinEditInnerText(self._spin_edit_ctrl)
+        if inner_text is not None:
+            inner_text.Bind(wx.EVT_TEXT_ENTER, self.__OnSpinEditEnter)
+            inner_text.Bind(wx.EVT_KILL_FOCUS, self.__OnSpinEditKillFocus)
         self._spin_edit_ctrl.SetFocus()
 
+    @staticmethod
+    def __GetSpinEditInnerText(ctrl):
+        for child in ctrl.GetChildren():
+            if isinstance(child, wx.TextCtrl):
+                return child
+        return None
+
     def __OnSpinEditChanged(self, evt):
-        # Committed on every change; the value is clamped to the SpinCtrl's range
-        ctrl = self._spin_edit_ctrl
-        if ctrl is not None:
-            path = self.selections_list.GetItemText(self._spin_edit_item, 0)
-            self._spin_columns[self._spin_edit_col_idx].SetValue(path, ctrl.GetValue())
-            self.__UpdateColumnCells(self._spin_edit_item)
+        if self.__IsCurrentSpinEditEvent(evt):
+            self._CommitSpinEdit()
         evt.Skip()
 
+    def _CommitSpinEdit(self):
+        # Typed text is not reflected by SpinCtrl.GetValue() until the editor syncs
+        # (e.g. on some platforms not even after Enter), so read the text field itself.
+        ctrl = self._spin_edit_ctrl
+        if ctrl is None:
+            return
+
+        value = ctrl.GetValue()
+        inner_text = self.__GetSpinEditInnerText(ctrl)
+        if inner_text is not None:
+            try:
+                value = min(max(int(inner_text.GetValue().strip()), ctrl.GetMin()), ctrl.GetMax())
+            except ValueError:
+                pass
+
+        path = self.selections_list.GetItemText(self._spin_edit_item, 0)
+        self._spin_columns[self._spin_edit_col_idx].SetValue(path, value)
+        self.__UpdateColumnCells(self._spin_edit_item)
+
+    def __IsCurrentSpinEditEvent(self, evt):
+        # A closed editor lingers until its deferred Destroy runs and may still
+        # send events; those must not close the editor that replaced it.
+        ctrl = self._spin_edit_ctrl
+        obj = evt.GetEventObject()
+        return ctrl is not None and (obj is ctrl or obj is self.__GetSpinEditInnerText(ctrl))
+
     def __OnSpinEditEnter(self, evt):
-        self.__DestroySpinEditCtrl()
+        if self.__IsCurrentSpinEditEvent(evt):
+            self.__DestroySpinEditCtrl()
 
     def __OnSpinEditKillFocus(self, evt):
-        self.__DestroySpinEditCtrl()
+        if self.__IsCurrentSpinEditEvent(evt):
+            self.__DestroySpinEditCtrl()
         evt.Skip()
 
     def __DestroySpinEditCtrl(self):
+        self._CommitSpinEdit()
         ctrl = self._spin_edit_ctrl
         self._spin_edit_ctrl = None
         self._spin_edit_item = None
         self._spin_edit_col_idx = None
         if ctrl is not None:
+            ctrl.Hide()
             wx.CallAfter(ctrl.Destroy)
 
     def _BuildSettingsArea(self, sizer):
@@ -415,6 +454,8 @@ class WidgetDataSelectionsDlg(wx.Dialog):
                 self.__SwapListCtrlItems(src_row, dst_row)
 
     def __SwapListCtrlItems(self, src_row, dst_row):
+        # Commit and close the editor before rows change places
+        self.__DestroySpinEditCtrl()
         src_text = self.selections_list.GetItemText(src_row)
         dst_text = self.selections_list.GetItemText(dst_row)
         self.selections_list.SetItemText(dst_row, src_text)
@@ -431,7 +472,6 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             self.selections_list.SetItem(dst_row, 1, src_caption)
             self.selections_list.SetItem(src_row, 1, dst_caption)
 
-        self.__DestroySpinEditCtrl()
         self.__UpdateColumnCells(src_row)
         self.__UpdateColumnCells(dst_row)
 
@@ -1153,9 +1193,11 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         self, parent, frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
         initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines,
         show_all_overrides=None, reverse_bins_paths=None, focus_bins_overrides=None,
+        unfocused_bin_height=SchedulingLinesWidget.DEFAULT_UNFOCUSED_BIN_HEIGHT,
     ):
         self._num_samples_before = num_samples_before
         self._num_samples_after = num_samples_after
+        self._unfocused_bin_height = unfocused_bin_height
         # Use wxPython's system default grid line color
         sys_color = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRIDLINES)
         self._grid_line_color = (sys_color.red, sys_color.green, sys_color.blue)
@@ -1207,6 +1249,17 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         # Add parent's checkboxes (includes "Show grid lines")
         WidgetDataSelectionsDlg._BuildSettingsArea(self, sizer)
 
+        # Add unfocused bin height spinner
+        unfocused_height_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        unfocused_height_label = wx.StaticText(self, label='Unfocused bin height:')
+        self._spin_unfocused_bin_height = wx.SpinCtrl(
+            self, min=SchedulingLinesWidget.MIN_UNFOCUSED_BIN_HEIGHT, max=SchedulingLinesWidget.MAX_UNFOCUSED_BIN_HEIGHT,
+            initial=self._unfocused_bin_height,
+        )
+        unfocused_height_sizer.Add(unfocused_height_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 12)
+        unfocused_height_sizer.Add(self._spin_unfocused_bin_height, 0)
+        sizer.Add(unfocused_height_sizer, 0, wx.TOP | wx.LEFT, 10)
+
         # Add color picker button
         self._grid_color_btn = wx.Button(self, label='Grid line color')
         self._grid_color_btn.Bind(wx.EVT_BUTTON, self.__OnChooseGridLineColor)
@@ -1251,7 +1304,12 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
     def focus_bins_overrides(self):
         return self.GetSpinColumnOverrides(self.FOCUS_BINS_COL)
 
+    @property
+    def unfocused_bin_height(self):
+        return self._spin_unfocused_bin_height.GetValue()
+
     def __OnOk(self, evt):
+        self._CommitSpinEdit()
         num_samples_before = self._spin_ticks_before.GetValue()
         num_samples_after = self._spin_ticks_after.GetValue()
         if num_samples_before + num_samples_after > 250:
@@ -1324,7 +1382,8 @@ The checkboxes are used to toggle the following:
   * When checked for an element, its bins are listed in ascending order ("foo[0]", "foo[1]", "foo[2]") instead of the default descending order ("foo[2]", "foo[1]", "foo[0]").
 
 - "Focus Bins" (column in the list of selections, defaults to the queue's capacity)
-  * Click the cell to edit it. The value ranges from 1 to the queue's capacity. It is blank for elements that are not queues.
+  * Click the cell to edit it. The value ranges from 1 to the queue's capacity. It shows "n/a" for elements that are not queues.
+  * Bins 0 through (Focus Bins - 1) are drawn as regular cells with a color and letter. All other bins are drawn as thin, color-only rows ("Unfocused bin height" sets their height in pixels, 2 to 8, default 6). Their tooltips still work, and their captions are shown as tooltips on the caption column.
 
 - "Enable tooltips"
   * When checked, hovering over any colored grid cell will show a tooltip with that data's expanded annotations at that cycle.

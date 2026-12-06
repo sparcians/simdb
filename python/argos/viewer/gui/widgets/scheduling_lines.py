@@ -35,11 +35,17 @@ class SchedulingLinesWidget(wx.Panel):
     # regardless of whether the grid also happens to need vertical scrolling.
     TOOLTIP_ROW_SPACER_HEIGHT = 5
 
+    # Height range of the thin, color-only rows used for bins beyond an element's focus bins
+    DEFAULT_UNFOCUSED_BIN_HEIGHT = 6
+    MIN_UNFOCUSED_BIN_HEIGHT = 2
+    MAX_UNFOCUSED_BIN_HEIGHT = 8
+
     def __init__(self, parent, frame, elem_paths=None, num_samples_before=DEFAULT_TICKS_BEFORE, num_samples_after=DEFAULT_TICKS_AFTER,
                  show_details=DEFAULT_SHOW_DETAILS, hide_empty_rows=DEFAULT_HIDE_EMPTY_ROWS, enable_tooltips=DEFAULT_ENABLE_TOOLTIPS,
                  show_did=DEFAULT_SHOW_DID, minimize_grid_cells=DEFAULT_MINIMIZE_GRID_CELLS,
                  use_rel_cyc_labels=DEFAULT_USE_REL_CYC_LABELS, show_grid_lines=DEFAULT_SHOW_GRID_LINES,
-                 grid_line_color=None, show_all_overrides=None, reverse_bins_paths=None, focus_bins_overrides=None):
+                 grid_line_color=None, show_all_overrides=None, reverse_bins_paths=None, focus_bins_overrides=None,
+                 unfocused_bin_height=DEFAULT_UNFOCUSED_BIN_HEIGHT):
         super().__init__(parent)
         self.frame = frame
         self.num_samples_before = num_samples_before
@@ -54,6 +60,8 @@ class SchedulingLinesWidget(wx.Panel):
         # Per-element number of focus bins (1 to the queue's capacity). Elements not listed
         # use the queue's capacity.
         self.focus_bins_overrides = dict(focus_bins_overrides or {})
+        self.unfocused_bin_height = unfocused_bin_height
+        self._non_focus_rows = set()
         self.enable_tooltips = enable_tooltips
         self.show_did = show_did
         self.minimize_grid_cells = minimize_grid_cells
@@ -101,6 +109,14 @@ class SchedulingLinesWidget(wx.Panel):
             user_settings = self.frame.view_settings.GetSchedulingLinesWidgetUserSettings()
             if user_settings:
                 self.ApplyUserSettings(user_settings)
+
+    def IsNonFocusBin(self, elem_path, bin_idx):
+        """Bins at or beyond an element's focus bins are drawn as thin, color-only rows."""
+        focus_bins = self.focus_bins_overrides.get(elem_path)
+        return focus_bins is not None and bin_idx >= focus_bins
+
+    def __IsNonFocusSegment(self, elem_path, segment):
+        return segment['kind'] == 'bin' and self.IsNonFocusBin(elem_path, segment['bin'])
 
     @staticmethod
     def GetRootDataTypeName(frame, elem_path):
@@ -166,6 +182,7 @@ class SchedulingLinesWidget(wx.Panel):
         settings['show_all_overrides'] = dict(self.show_all_overrides)
         settings['reverse_bins_paths'] = list(self.reverse_bins_paths)
         settings['focus_bins_overrides'] = dict(self.focus_bins_overrides)
+        settings['unfocused_bin_height'] = self.unfocused_bin_height
         settings['enable_tooltips'] = self.enable_tooltips
         settings['show_did'] = self.show_did
         settings['minimize_grid_cells'] = self.minimize_grid_cells
@@ -206,6 +223,7 @@ class SchedulingLinesWidget(wx.Panel):
                 self.show_all_overrides != settings.get('show_all_overrides', {}) or \
                 self.reverse_bins_paths != sorted(settings.get('reverse_bins_paths', [])) or \
                 self.focus_bins_overrides != settings.get('focus_bins_overrides', {}) or \
+                self.unfocused_bin_height != settings.get('unfocused_bin_height', self.DEFAULT_UNFOCUSED_BIN_HEIGHT) or \
                 self.enable_tooltips != settings['enable_tooltips'] or \
                 self.show_did != settings['show_did'] or \
                 self.minimize_grid_cells != settings['minimize_grid_cells'] or \
@@ -224,6 +242,7 @@ class SchedulingLinesWidget(wx.Panel):
         self.show_all_overrides = dict(settings.get('show_all_overrides', {}))
         self.reverse_bins_paths = sorted(settings.get('reverse_bins_paths', []))
         self.focus_bins_overrides = dict(settings.get('focus_bins_overrides', {}))
+        self.unfocused_bin_height = settings.get('unfocused_bin_height', self.DEFAULT_UNFOCUSED_BIN_HEIGHT)
         self.enable_tooltips = settings['enable_tooltips']
         self.show_did = settings['show_did']
         self.minimize_grid_cells = settings['minimize_grid_cells']
@@ -443,6 +462,7 @@ class SchedulingLinesWidget(wx.Panel):
         num_rows = 0
         self._bad_path_rows = set()
         self._bad_path_elem_path_by_row = {}
+        self._non_focus_rows = set()
         for elem_path in self.caption_mgr.GetAllMatchingElemPaths():
             collection_id = self.frame.simhier.GetCollectionID(elem_path)
             layout = self._layouts_by_elem_path[elem_path]
@@ -462,6 +482,8 @@ class SchedulingLinesWidget(wx.Panel):
                 if segment['kind'] == 'bad_path':
                     self._bad_path_rows.add(row)
                     self._bad_path_elem_path_by_row[row] = elem_path
+                if self.__IsNonFocusSegment(elem_path, segment):
+                    self._non_focus_rows.add(row)
 
             num_rows += len(layout)
 
@@ -828,6 +850,7 @@ class SchedulingLinesWidget(wx.Panel):
         # content; pin it back to its intended height afterwards so it always
         # provides enough hover room beneath the last real row of data.
         self.grid.SetRowSize(self._num_data_rows, self.TOOLTIP_ROW_SPACER_HEIGHT)
+        self.__SetNonFocusRowHeights()
 
         self.Layout()
         self.Update()
@@ -846,6 +869,16 @@ class SchedulingLinesWidget(wx.Panel):
         key = (elem_path, bin_idx)
         if key in self.rasterizers:
             self.rasterizers[key].Draw(elem_path, bin_idx, time_val, annos)
+
+    def __SetNonFocusRowHeights(self):
+        if not self._non_focus_rows:
+            return
+
+        height = self.unfocused_bin_height
+        self.grid.SetRowMinimalAcceptableHeight(height)
+        for row in self._non_focus_rows:
+            self.grid.SetRowMinimalHeight(row, height)
+            self.grid.SetRowSize(row, height)
 
     def __SetMinimizedRowHeights(self):
         dc = wx.ScreenDC()
@@ -896,7 +929,8 @@ class SchedulingLinesWidget(wx.Panel):
                 caption = self.__FormatSegmentCaption(elem_path, segment)
                 tooltip = self.__GetCaptionColumnTooltip(elem_path, segment, caption)
 
-                captions.append(caption)
+                if not self.__IsNonFocusSegment(elem_path, segment):
+                    captions.append(caption)
                 if col == 0:
                     self._caption_path_by_row[row] = self.__SegmentElemPathTooltip(elem_path, segment)
                 if tooltip:
@@ -929,7 +963,8 @@ class SchedulingLinesWidget(wx.Panel):
             caption += ' ' * (max_num_chars - len(caption))
             caption += '  '
             row = row_offset + i
-            self.grid.SetCellValue(row, col, caption)
+            # Thin rows are too short for text; the caption is in the tooltip instead
+            self.grid.SetCellValue(row, col, '' if self.__IsNonFocusSegment(elem_path, segment) else caption)
 
             if segment['kind'] == 'bin':
                 bin_idx = segment['bin']
@@ -1014,6 +1049,11 @@ class SchedulingLinesWidget(wx.Panel):
 
     def __GetCaptionColumnTooltip(self, elem_path, segment, caption):
         full_tooltip = self.__SegmentElemPathTooltip(elem_path, segment)
+        if self.__IsNonFocusSegment(elem_path, segment):
+            # The caption text is not drawn in thin rows, so always show it here
+            caption = caption.rstrip()
+            return full_tooltip if caption == full_tooltip else f'{caption}\n{full_tooltip}'
+
         if caption.rstrip() == full_tooltip:
             return None
 
@@ -1503,6 +1543,8 @@ class Rasterizer:
 
         stringized_tooltip = '\n'.join(anno)
         stringized_anno = ' '.join(anno)
+        # Non-focus bins are color-only (tooltips are kept); their rows are too thin for text
+        is_focus_bin = not self.widget.IsNonFocusBin(elem_path, bin_idx)
 
         tracked_annos = self.widget.tracked_annos
         show_border = auto_colorize_column in tracked_annos and tracked_annos[auto_colorize_column] == auto_colorize_key
@@ -1516,7 +1558,7 @@ class Rasterizer:
                 break
 
             if self.widget._sample_col_by_time.get(time_val) == col:
-                self.grid.SetCellValue(self.row, col, auto_label)
+                self.grid.SetCellValue(self.row, col, auto_label if is_focus_bin else '')
                 self.grid.SetCellBackgroundColour(self.row, col, auto_color)
                 if self.widget.enable_tooltips:
                     self.grid.SetCellToolTip(self.row, col, stringized_tooltip)
@@ -1536,7 +1578,7 @@ class Rasterizer:
 
             stringized_anno = Strip(stringized_anno, '((', '(')
             stringized_anno = Strip(stringized_anno, '))', ')')
-            self.grid.SetCellValue(self.row, self.detailed_pkt_col, stringized_anno)
+            self.grid.SetCellValue(self.row, self.detailed_pkt_col, stringized_anno if is_focus_bin else '')
             self.grid.SetCellAlignment(self.row, self.detailed_pkt_col, wx.ALIGN_CENTER_VERTICAL)
             self.grid.SetCellBackgroundColour(self.row, self.detailed_pkt_col, auto_color)
             self.widget._detailed_pkt_tooltips[self.row] = stringized_tooltip
