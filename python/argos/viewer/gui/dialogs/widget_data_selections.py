@@ -229,9 +229,9 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             chkbox = wx.CheckBox(self, label=label)
             chkbox.SetValue(checked)
             if i == 0:
-                sizer.Add(chkbox)
+                sizer.Add(chkbox, 0, wx.LEFT, 5)
             else:
-                sizer.Add(chkbox, 0, wx.TOP, 5)
+                sizer.Add(chkbox, 0, wx.TOP | wx.LEFT, 5)
             chkbox.Bind(wx.EVT_CHECKBOX, partial(self.__OnSettingsCheckbox, label=label))
             self._settings_chkboxes_by_label[label] = chkbox
 
