@@ -18,6 +18,16 @@ class SimHierarchy:
         cursor.execute(cmd)
         rows = [(r[0], r[1], r[2], r[3]) for r in cursor.fetchall()]
 
+        # Containers that were never collected are not part of the hierarchy, but their
+        # capacity is still known from the type name.
+        self._uncollected_capacities_by_elem_path = {}
+        if show_in_ui_only:
+            cursor.execute("SELECT FullPath,TypeName FROM CollectableTreeNodes WHERE ShowInUI IS NOT 1")
+            for full_path, type_name in cursor.fetchall():
+                match = re.search(r'_(?:contig|sparse)_capacity(\d+)$', type_name or '')
+                if match:
+                    self._uncollected_capacities_by_elem_path[full_path] = int(match.group(1))
+
         for full_path, cid, clk_id, type_name in rows:
             full_paths.append(full_path)
             metas_by_path[full_path] = {
@@ -143,7 +153,10 @@ class SimHierarchy:
     
     def GetCapacityByElemPath(self, elem_path):
         collectable_id = self.GetCollectionID(elem_path)
-        return self.GetCapacityByCollectionID(collectable_id)
+        capacity = self.GetCapacityByCollectionID(collectable_id)
+        if capacity is None:
+            capacity = self._uncollected_capacities_by_elem_path.get(elem_path)
+        return capacity
     
     def GetSparseFlagByCollectionID(self, collectable_id):
         return collectable_id in self._sparse_cids
