@@ -14,12 +14,12 @@ class SchedulingLinesWidget(wx.Panel):
     DEFAULT_SHOW_DID = False
     DEFAULT_MINIMIZE_GRID_CELLS = False
     DEFAULT_USE_REL_CYC_LABELS = False
-    DEFAULT_SHOW_GRID_LINES = False
+    DEFAULT_SHOW_GRID_LINES = True
 
     @staticmethod
     def GetDefaultGridLineColor():
         """Returns the system default grid line color."""
-        sys_color = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRIDLINES)
+        sys_color = wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE)
         return (sys_color.red, sys_color.green, sys_color.blue)
     
     DEFAULT_GRID_LINE_COLOR = None  # Will be computed dynamically
@@ -37,7 +37,7 @@ class SchedulingLinesWidget(wx.Panel):
     TOOLTIP_ROW_SPACER_HEIGHT = 5
 
     # Height range of the thin, color-only rows used for bins beyond an element's focus bins
-    DEFAULT_UNFOCUSED_BIN_HEIGHT = 6
+    DEFAULT_UNFOCUSED_BIN_HEIGHT = 4
     MIN_UNFOCUSED_BIN_HEIGHT = 2
     MAX_UNFOCUSED_BIN_HEIGHT = 8
 
@@ -117,7 +117,7 @@ class SchedulingLinesWidget(wx.Panel):
         return focus_bins is not None and bin_idx >= focus_bins
 
     def __IsNonFocusSegment(self, elem_path, segment):
-        return segment['kind'] == 'bin' and self.IsNonFocusBin(elem_path, segment['bin'])
+        return 'bin' in segment and self.IsNonFocusBin(elem_path, segment['bin'])
 
     @staticmethod
     def GetRootDataTypeName(frame, elem_path):
@@ -210,8 +210,7 @@ class SchedulingLinesWidget(wx.Panel):
         self.show_grid_lines = show_grid_lines
         self.grid_line_color = grid_line_color
         if hasattr(self, 'grid') and self.grid:
-            self.grid.EnableGridLines(show_grid_lines)
-            self.grid.SetGridLineColour(self.grid_line_color)
+            self.grid.SetRendererGridLines(show_grid_lines, self.grid_line_color)
 
     def ApplyViewSettings(self, settings):
         custom_captions = settings.get('custom_captions', {})
@@ -510,7 +509,8 @@ class SchedulingLinesWidget(wx.Panel):
         # grid instead of destroying/recreating it unless its shape must change.
         needs_full_rebuild = (
             new_grid or self.grid is None or
-            self.grid.GetNumberRows() != total_rows or self.grid.GetNumberCols() != num_cols
+            self.grid.GetNumberRows() != total_rows or self.grid.GetNumberCols() != num_cols or
+            self._grid_layouts_by_elem_path != self._layouts_by_elem_path
         )
 
         if needs_full_rebuild:
@@ -524,12 +524,16 @@ class SchedulingLinesWidget(wx.Panel):
             font_size_offset = -2 if self.minimize_grid_cells else 0
             self.grid = Grid(self, self.frame, total_rows, num_cols, cell_selection_allowed=False,
                              font_size_offset=font_size_offset)
+            # The non-selectable grid doesn't need a cursor outline on its first cell.
+            self.grid.SetCellHighlightPenWidth(0)
+            self.grid.SetCellHighlightROPenWidth(0)
             self.grid.Bind(wx.grid.EVT_GRID_CELL_RIGHT_CLICK, self.__OnGridCellRightClick)
             self.grid.GetGridWindow().Bind(wx.EVT_MOTION, self.__OnGridMouseMotion)
-            self.grid.EnableGridLines(self.show_grid_lines)
-            self.grid.SetGridLineColour(self.grid_line_color)
+            self.grid.EnableGridLines(False)
+            self.grid.SetRendererGridLines(self.show_grid_lines, self.grid_line_color)
             self.grid.SetLabelBackgroundColour('white')
             self.grid.UsePaddingEverywhere(not self.minimize_grid_cells)
+            self._grid_layouts_by_elem_path = copy.deepcopy(self._layouts_by_elem_path)
 
         current_cycle = self.frame.playback_bar.GetCurrentCycle()
         timeline_cycles = self.__GetSchedulingTimelineCycles(current_cycle)
@@ -618,9 +622,8 @@ class SchedulingLinesWidget(wx.Panel):
                 for col in range(1, self.grid.GetNumberCols()):
                     self.grid.SetCellDrawX(row, col, True)
 
-            self.__DrawElementSeparatorBorders()
-
             self.__SetElementCaptions(0)
+            self.__DrawElementSeparatorBorders()
         else:
             # Grid shape is unchanged: only clear the cycle-dependent data cells so
             # values from cycles that scrolled out of the sample window don't linger.
@@ -669,16 +672,22 @@ class SchedulingLinesWidget(wx.Panel):
         if len(elem_paths) < 2:
             return
 
+        caption_separator_rows = {
+            row + count - 1: row
+            for row, count, _ in self._non_focus_caption_groups if count > 1
+        }
         row_offset = 0
         for elem_path in elem_paths[:-1]:
             row_offset += len(self._layouts_by_elem_path[elem_path])
             separator_row = row_offset - 1
             for col in range(self.grid.GetNumberCols()):
-                self.__AddCellBorderSides(separator_row, col, wx.BOTTOM)
+                row = caption_separator_rows.get(separator_row, separator_row) if col == 0 else separator_row
+                self.__AddCellBorderSides(row, col, wx.BOTTOM)
 
         last_row = self._num_data_rows - 1
         for col in range(self.grid.GetNumberCols()):
-            self.__AddCellBorderSides(last_row, col, wx.BOTTOM)
+            row = caption_separator_rows.get(last_row, last_row) if col == 0 else last_row
+            self.__AddCellBorderSides(row, col, wx.BOTTOM)
 
     def __ScalarValueToString(self, value):
         if value is None:
@@ -857,6 +866,7 @@ class SchedulingLinesWidget(wx.Panel):
         scrollbar_height = wx.SystemSettings.GetMetric(wx.SYS_HSCROLL_Y, self.grid)
         self.grid.SetRowSize(self._num_data_rows, max(scrollbar_height, 0) + self.TOOLTIP_ROW_SPACER_HEIGHT)
         self.__SetNonFocusRowHeights()
+        self.__SetCaptionColumnWidth()
 
         self.Layout()
         self.Update()
@@ -882,9 +892,28 @@ class SchedulingLinesWidget(wx.Panel):
 
         height = self.unfocused_bin_height
         self.grid.SetRowMinimalAcceptableHeight(height)
+        row_heights = {row: height for row in self._non_focus_rows}
+        dc = wx.ScreenDC()
+        dc.SetFont(self.grid.cell_font)
+        text_height = dc.GetTextExtent('Ag')[1] + 2
+        for row, count, _ in self._non_focus_caption_groups:
+            # A short run of thin rows may not provide enough room for the label.
+            extra = max(0, text_height - height * count)
+            per_row, remainder = divmod(extra, count)
+            for offset in range(count):
+                row_heights[row + offset] += per_row + (offset < remainder)
         for row in self._non_focus_rows:
             self.grid.SetRowMinimalHeight(row, height)
-            self.grid.SetRowSize(row, height)
+            self.grid.SetRowSize(row, row_heights[row])
+
+    def __SetCaptionColumnWidth(self):
+        if not self._non_focus_caption_groups:
+            return
+        dc = wx.ScreenDC()
+        dc.SetFont(self.grid.cell_font)
+        width = max(dc.GetTextExtent(caption)[0] + 6
+                    for _, _, caption in self._non_focus_caption_groups)
+        self.grid.SetColSize(0, max(self.grid.GetColSize(0), width))
 
     def __SetMinimizedRowHeights(self):
         dc = wx.ScreenDC()
@@ -921,6 +950,7 @@ class SchedulingLinesWidget(wx.Panel):
         if col == 0:
             self.rasterizers = {}
             self._caption_path_by_row = {}
+            self._non_focus_caption_groups = []
 
         font = self.grid.cell_font
         for row in range(self.grid.GetNumberRows()):
@@ -961,8 +991,17 @@ class SchedulingLinesWidget(wx.Panel):
         for elem_path in self.caption_mgr.GetAllMatchingElemPaths():
             row_offset += self.__SetCaptionsForElement(elem_path, row_offset, col, max_num_chars, detailed_pkt_col)
 
+        for row, count, caption in self._non_focus_caption_groups:
+            if count > 1:
+                self.grid.SetCellSize(row, col, count, 1)
+            self.grid.SetCellValue(row, col, caption)
+            self.grid.SetCellAlignment(row, col, wx.ALIGN_TOP | wx.ALIGN_LEFT)
+
     def __SetCaptionsForElement(self, elem_path, row_offset, col, max_num_chars, detailed_pkt_col):
         layout = self._layouts_by_elem_path[elem_path]
+
+        for start, count, caption in self.__GetNonFocusCaptionGroups(elem_path, layout):
+            self._non_focus_caption_groups.append((row_offset + start, count, caption))
 
         for i, segment in enumerate(layout):
             caption = self.__FormatSegmentCaption(elem_path, segment)
@@ -971,6 +1010,8 @@ class SchedulingLinesWidget(wx.Panel):
             row = row_offset + i
             # Thin rows are too short for text; the caption is in the tooltip instead
             self.grid.SetCellValue(row, col, '' if self.__IsNonFocusSegment(elem_path, segment) else caption)
+            # Matches the left edge of the merged unfocused captions
+            self.grid.SetCellAlignment(row, col, wx.ALIGN_LEFT | wx.ALIGN_CENTER_VERTICAL)
 
             if segment['kind'] == 'bin':
                 bin_idx = segment['bin']
@@ -980,6 +1021,49 @@ class SchedulingLinesWidget(wx.Panel):
                 self.scalar_row_by_elem_path[elem_path] = row
 
         return len(layout)
+
+    def __GetNonFocusCaptionGroups(self, elem_path, layout):
+        groups = []
+        start = 0
+        while start < len(layout):
+            segment = layout[start]
+            if not self.__IsNonFocusSegment(elem_path, segment):
+                start += 1
+                continue
+
+            first = segment['bin']
+            key = self.__SegmentElemPathTooltip(elem_path, segment)
+            custom_caption = self.caption_mgr.GetCustomCaption(key)
+            prefix = self.caption_mgr.GetRangeCaption(elem_path, first)
+            if prefix is None:
+                prefix = self.caption_mgr.GetCaptionPrefix(elem_path)
+            end = start + 1
+            if custom_caption is None:
+                while end < len(layout):
+                    next_segment = layout[end]
+                    if not self.__IsNonFocusSegment(elem_path, next_segment):
+                        break
+                    next_bin = next_segment['bin']
+                    next_key = self.__SegmentElemPathTooltip(elem_path, next_segment)
+                    next_prefix = self.caption_mgr.GetRangeCaption(elem_path, next_bin)
+                    if next_prefix is None:
+                        next_prefix = self.caption_mgr.GetCaptionPrefix(elem_path)
+                    if (abs(next_bin - layout[end - 1]['bin']) != 1 or
+                            self.caption_mgr.GetCustomCaption(next_key) is not None or
+                            next_prefix != prefix):
+                        break
+                    end += 1
+
+            last = layout[end - 1]['bin']
+            if custom_caption is not None:
+                caption = custom_caption
+            elif first == last:
+                caption = f'{prefix}[{first}]'
+            else:
+                caption = f'{prefix}[{first}-{last}]'
+            groups.append((start, end - start, caption))
+            start = end
+        return groups
 
     def __BuildRowLayout(self, elem_path):
         if elem_path in self.scalar_elem_paths:
@@ -1075,6 +1159,13 @@ class SchedulingLinesWidget(wx.Panel):
     def __OnGridCellRightClick(self, event):
         row, col = event.GetRow(), event.GetCol()
         if col == 0:
+            # wx reports the anchor row for a merged cell, not the clicked bin.
+            pos = self.grid.GetGridWindow().ScreenToClient(
+                self.grid.ClientToScreen(event.GetPosition()))
+            _, y = self.grid.CalcUnscrolledPosition(pos.x, pos.y)
+            physical_row = self.grid.YToRow(y)
+            if physical_row >= 0:
+                row = physical_row
             path = self._caption_path_by_row.get(row)
             if path is not None:
                 ShowCopyPathMenu(self.grid, path)

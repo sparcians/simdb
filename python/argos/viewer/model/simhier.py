@@ -18,6 +18,19 @@ class SimHierarchy:
         cursor.execute(cmd)
         rows = [(r[0], r[1], r[2], r[3]) for r in cursor.fetchall()]
 
+        # Containers that were never collected are not part of the hierarchy, but their
+        # capacity is still known from the type name.
+        self._uncollected_capacities_by_elem_path = {}
+        self._uncollected_typed_elem_paths = set()
+        if show_in_ui_only:
+            cursor.execute("SELECT FullPath,TypeName FROM CollectableTreeNodes WHERE ShowInUI IS NOT 1")
+            for full_path, type_name in cursor.fetchall():
+                if type_name:
+                    self._uncollected_typed_elem_paths.add(full_path)
+                match = re.search(r'_(?:contig|sparse)_capacity(\d+)$', type_name or '')
+                if match:
+                    self._uncollected_capacities_by_elem_path[full_path] = int(match.group(1))
+
         for full_path, cid, clk_id, type_name in rows:
             full_paths.append(full_path)
             metas_by_path[full_path] = {
@@ -143,8 +156,16 @@ class SimHierarchy:
     
     def GetCapacityByElemPath(self, elem_path):
         collectable_id = self.GetCollectionID(elem_path)
-        return self.GetCapacityByCollectionID(collectable_id)
+        capacity = self.GetCapacityByCollectionID(collectable_id)
+        if capacity is None:
+            capacity = self._uncollected_capacities_by_elem_path.get(elem_path)
+        return capacity
     
+    def IsDataTypeKnown(self, elem_path):
+        """Whether it is known if the element is a container. This is not the case for
+        collectables that were never collected or instantiated in the simulator."""
+        return elem_path in self._cids_by_elem_path or elem_path in self._uncollected_typed_elem_paths
+
     def GetSparseFlagByCollectionID(self, collectable_id):
         return collectable_id in self._sparse_cids
 
