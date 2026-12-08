@@ -994,9 +994,8 @@ class SchedulingLinesWidget(wx.Panel):
         for row, count, caption in self._non_focus_caption_groups:
             if count > 1:
                 self.grid.SetCellSize(row, col, count, 1)
-            self.grid.SetCellValue(row, col, ' '+caption)
+            self.grid.SetCellValue(row, col, caption)
             self.grid.SetCellAlignment(row, col, wx.ALIGN_TOP | wx.ALIGN_LEFT)
-            self.grid.UsePadding(row, col, True)
 
     def __SetCaptionsForElement(self, elem_path, row_offset, col, max_num_chars, detailed_pkt_col):
         layout = self._layouts_by_elem_path[elem_path]
@@ -1011,6 +1010,8 @@ class SchedulingLinesWidget(wx.Panel):
             row = row_offset + i
             # Thin rows are too short for text; the caption is in the tooltip instead
             self.grid.SetCellValue(row, col, '' if self.__IsNonFocusSegment(elem_path, segment) else caption)
+            # Matches the left edge of the merged unfocused captions
+            self.grid.SetCellAlignment(row, col, wx.ALIGN_LEFT | wx.ALIGN_CENTER_VERTICAL)
 
             if segment['kind'] == 'bin':
                 bin_idx = segment['bin']
