@@ -30,22 +30,31 @@ class CheckboxColumn:
 class SpinColumn:
     """Per-path integer column of the selections list, edited with a SpinCtrl.
     The value ranges from 1 to get_max(path) and defaults to that maximum.
-    Paths without a maximum (e.g. non-queues) have no value."""
+    Paths known not to have a maximum (e.g. non-queues) have no value.
+    Paths whose data type is unknown (is_known(path) is False) are edited as free text:
+    any whole number >= 1 with no maximum, or no value at all."""
 
-    def __init__(self, label, width, get_max, initial_values=None):
+    def __init__(self, label, width, get_max, initial_values=None, is_known=None):
         self.label = label
         self.width = width
         self.get_max = get_max
+        self.is_known = is_known or (lambda path: True)
         self.values = dict(initial_values or {})
+
+    def IsFreeform(self, path):
+        return bool(path) and not self.get_max(path) and not self.is_known(path)
 
     def GetValue(self, path):
         max_val = self.get_max(path)
         if not max_val:
-            return None
+            return self.values.get(path) if self.IsFreeform(path) else None
         return min(max(self.values.get(path, max_val), 1), max_val)
 
     def SetValue(self, path, value):
-        self.values[path] = value
+        if value is None:
+            self.values.pop(path, None)
+        else:
+            self.values[path] = value
 
     def GetOverrides(self, selected_paths):
         # Only values that differ from the default (the maximum) are meaningful
@@ -58,7 +67,9 @@ class SpinColumn:
 
 class WidgetDataSelectionsDlg(wx.Dialog):
     SPIN_NA_TEXT = 'n/a'
+    SPIN_UNKNOWN_TEXT = 'n/a*'
     SPIN_NA_TOOLTIP = 'This is not a container'
+    SPIN_UNKNOWN_TOOLTIP = 'Data type unknown. Enter a whole number, min: 1 (no max)'
 
     def __init__(
         self, parent, frame, elem_paths, queues_only=False, single_selection=False,
@@ -257,11 +268,19 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             self.selections_list.SetItem(item, 2 + i, col.CHECKED if col.IsChecked(path) else col.UNCHECKED)
         for i, col in enumerate(self._spin_columns):
             value = col.GetValue(path)
-            if value is None:
+            unknown_label = value is None and col.IsFreeform(path)
+            if unknown_label:
+                text = self.SPIN_UNKNOWN_TEXT
+            elif value is None:
                 text = self.SPIN_NA_TEXT if path else ''
             else:
                 text = str(value)
-            self.selections_list.SetItem(item, self.__SpinColStart() + i, text)
+            cell = wx.ListItem()
+            cell.SetId(item)
+            cell.SetColumn(self.__SpinColStart() + i)
+            cell.SetText(text)
+            cell.SetTextColour(wx.RED if unknown_label else self.selections_list.GetForegroundColour())
+            self.selections_list.SetItem(cell)
 
     def __ToggleCheckbox(self, item, col_idx):
         path = self.selections_list.GetItemText(item, 0)
@@ -286,7 +305,9 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         spin_col_idx = col - self.__SpinColStart()
         if item != wx.NOT_FOUND and 0 <= spin_col_idx < len(self._spin_columns):
             path = self.selections_list.GetItemText(item, 0)
-            if self._spin_columns[spin_col_idx].GetValue(path) is not None:
+            if self._spin_columns[spin_col_idx].IsFreeform(path):
+                tooltip = self.SPIN_UNKNOWN_TOOLTIP
+            elif self._spin_columns[spin_col_idx].GetValue(path) is not None:
                 tooltip = self.__SpinRangeTooltip(path, spin_col_idx)
             elif path:
                 tooltip = self.SPIN_NA_TOOLTIP
@@ -311,13 +332,30 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         path = self.selections_list.GetItemText(item, 0)
         col = self._spin_columns[col_idx]
         value = col.GetValue(path)
-        if value is None:
+        freeform = col.IsFreeform(path)
+        if value is None and not freeform:
             return
 
         rect = wx.Rect()
         self.selections_list.GetSubItemRect(item, self.__SpinColStart() + col_idx, rect)
         self._spin_edit_item = item
         self._spin_edit_col_idx = col_idx
+        if freeform:
+            self._spin_edit_ctrl = wx.TextCtrl(
+                self.selections_list, value=self.SPIN_UNKNOWN_TEXT if value is None else str(value),
+                style=wx.TE_PROCESS_ENTER, pos=rect.GetTopLeft(), size=rect.GetSize(),
+            )
+            self._spin_edit_ctrl.Bind(wx.EVT_TEXT, self.__OnFreeformEditChanged)
+            self._spin_edit_ctrl.Bind(wx.EVT_TEXT_ENTER, self.__OnSpinEditEnter)
+            self._spin_edit_ctrl.Bind(wx.EVT_KILL_FOCUS, self.__OnSpinEditKillFocus)
+            self._spin_edit_ctrl.SetToolTip(self.SPIN_UNKNOWN_TOOLTIP)
+            self._spin_edit_ctrl.SetForegroundColour(
+                wx.RED if value is None else self.selections_list.GetForegroundColour()
+            )
+            self._spin_edit_ctrl.SetFocus()
+            self._spin_edit_ctrl.SelectAll()
+            return
+
         self._spin_edit_ctrl = wx.SpinCtrl(
             self.selections_list, min=1, max=col.get_max(path), initial=value,
             style=wx.SP_ARROW_KEYS | wx.TE_PROCESS_ENTER,
@@ -351,11 +389,20 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             self._CommitSpinEdit()
         evt.Skip()
 
+    def __OnFreeformEditChanged(self, evt):
+        if self.__IsCurrentSpinEditEvent(evt):
+            colour = (
+                wx.RED if self._spin_edit_ctrl.GetValue() == self.SPIN_UNKNOWN_TEXT
+                else self.selections_list.GetForegroundColour()
+            )
+            self._spin_edit_ctrl.SetForegroundColour(colour)
+        evt.Skip()
+
     def _CommitSpinEdit(self):
         # Typed text is not reflected by SpinCtrl.GetValue() until the editor syncs
         # (e.g. on some platforms not even after Enter), so read the text field itself.
         ctrl = self._spin_edit_ctrl
-        if ctrl is None:
+        if ctrl is None or isinstance(ctrl, wx.TextCtrl):
             return
 
         value = ctrl.GetValue()
@@ -379,15 +426,37 @@ class WidgetDataSelectionsDlg(wx.Dialog):
 
     def __OnSpinEditEnter(self, evt):
         if self.__IsCurrentSpinEditEvent(evt):
-            self.__DestroySpinEditCtrl()
+            self.__DestroySpinEditCtrl(report_errors=True)
 
     def __OnSpinEditKillFocus(self, evt):
         if self.__IsCurrentSpinEditEvent(evt):
-            self.__DestroySpinEditCtrl()
+            self.__DestroySpinEditCtrl(report_errors=True)
         evt.Skip()
 
-    def __DestroySpinEditCtrl(self):
-        self._CommitSpinEdit()
+    def _CommitFreeformEdit(self, report_errors=False):
+        # Blank or the placeholder clears the value. Anything else must be a whole number >= 1;
+        # otherwise the previous value is kept.
+        text = self._spin_edit_ctrl.GetValue().strip()
+        path = self.selections_list.GetItemText(self._spin_edit_item, 0)
+        col = self._spin_columns[self._spin_edit_col_idx]
+        if text in ('', self.SPIN_NA_TEXT, self.SPIN_UNKNOWN_TEXT):
+            col.SetValue(path, None)
+        elif re.fullmatch(r'\d+', text) and int(text) >= 1:
+            col.SetValue(path, int(text))
+        elif report_errors:
+            # Deferred so the message box doesn't run inside a focus event
+            wx.CallAfter(
+                wx.MessageBox,
+                "'{}' is not valid. Enter a whole number of at least 1.".format(text),
+                'Invalid Value', wx.OK | wx.ICON_ERROR,
+            )
+        self.__UpdateColumnCells(self._spin_edit_item)
+
+    def __DestroySpinEditCtrl(self, report_errors=False):
+        if isinstance(self._spin_edit_ctrl, wx.TextCtrl):
+            self._CommitFreeformEdit(report_errors)
+        else:
+            self._CommitSpinEdit()
         ctrl = self._spin_edit_ctrl
         self._spin_edit_ctrl = None
         self._spin_edit_item = None
@@ -1212,7 +1281,7 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         self._num_samples_after = num_samples_after
         self._unfocused_bin_height = unfocused_bin_height
         # Use wxPython's system default grid line color
-        sys_color = wx.SystemSettings.GetColour(wx.SYS_COLOUR_GRIDLINES)
+        sys_color = wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE)
         self._grid_line_color = (sys_color.red, sys_color.green, sys_color.blue)
         chkboxes = [
             (self.SHOW_DETAILS_LABEL, show_details),
@@ -1231,7 +1300,10 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
                 CheckboxColumn('Reverse Bins', 100, initial_states={p: True for p in reverse_bins_paths or []}),
             ],
             spin_columns=[
-                SpinColumn('Focus Bins', 90, frame.simhier.GetCapacityByElemPath, initial_values=focus_bins_overrides),
+                SpinColumn(
+                    'Focus Bins', 90, frame.simhier.GetCapacityByElemPath,
+                    initial_values=focus_bins_overrides, is_known=frame.simhier.IsDataTypeKnown,
+                ),
             ],
         )
         self.ok_btn.Bind(wx.EVT_BUTTON, self.__OnOk)
@@ -1396,7 +1468,8 @@ The checkboxes are used to toggle the following:
 
 - "Focus Bins" (column in the list of selections, defaults to the queue's capacity)
   * Click the cell to edit it. The value ranges from 1 to the queue's capacity. It shows "n/a" for elements that are not queues.
-  * Bins 0 through (Focus Bins - 1) are drawn as regular cells with a color and letter. All other bins are drawn as thin, color-only rows ("Unfocused bin height" sets their height in pixels, 2 to 8, default 6). Their tooltips still work, and their captions are shown as tooltips on the caption column.
+  * If it is not known whether an element is a queue (it was never collected or instantiated in the simulator), the cell shows an editable red "n/a*" instead. Type any whole number of at least 1 (there is no maximum), or leave it as "n/a*" to show all bins.
+  * Bins 0 through (Focus Bins - 1) are drawn as regular cells with a color and letter. All other bins are drawn as thin, color-only rows ("Unfocused bin height" sets their height in pixels, 2 to 8, default 4). Consecutive unfocused bins share a range caption; their individual tooltips still work. Rows may be taller when needed to fit the caption.
 
 - "Enable tooltips"
   * When checked, hovering over any colored grid cell will show a tooltip with that data's expanded annotations at that cycle.
