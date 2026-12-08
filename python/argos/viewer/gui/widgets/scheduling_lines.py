@@ -14,7 +14,7 @@ class SchedulingLinesWidget(wx.Panel):
     DEFAULT_SHOW_DID = False
     DEFAULT_MINIMIZE_GRID_CELLS = False
     DEFAULT_USE_REL_CYC_LABELS = False
-    DEFAULT_SHOW_GRID_LINES = False
+    DEFAULT_SHOW_GRID_LINES = True
 
     @staticmethod
     def GetDefaultGridLineColor():
