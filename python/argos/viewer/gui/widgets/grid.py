@@ -131,6 +131,11 @@ class Grid(wx.grid.Grid):
             self.Refresh()
             self.AutoSize()
 
+    def SetRendererGridLines(self, enabled, colour):
+        self.SetGridLineColour(colour)
+        self.renderer.grid_line_colour = wx.Colour(colour) if enabled else None
+        self.Refresh()
+
     def SetCellToolTip(self, row, col, tooltip):
         self.renderer.SetCellToolTip(row, col, tooltip)
 
@@ -200,6 +205,7 @@ class GridCellRenderer(wx.grid.GridCellRenderer):
     def __init__(self, rows, cols, font=None):
         super().__init__()
         self.cells = [[GridCell(font) for _ in range(cols)] for _ in range(rows)]
+        self.grid_line_colour = None
 
     def SetCellValue(self, row, col, value):
         self.cells[row][col].SetText(value)
@@ -260,7 +266,7 @@ class GridCellRenderer(wx.grid.GridCellRenderer):
         self.cells[row][col].UnsetToolTip()
 
     def Draw(self, grid, attr, dc, rect, row, col, isSelected):
-        self.cells[row][col].Draw(grid, dc, rect)
+        self.cells[row][col].Draw(grid, dc, rect, self.grid_line_colour)
 
     def GetBestSize(self, grid, attr, dc, row, col):
         return self.cells[row][col].GetBestSize(grid, attr, dc, row, col)
@@ -329,7 +335,7 @@ class GridCell:
     def UnsetToolTip(self):
         self.tooltip = None
 
-    def Draw(self, grid, dc, rect):
+    def Draw(self, grid, dc, rect, grid_line_colour=None):
         dc.SetBrush(wx.Brush(self.background_colour))
         dc.SetPen(wx.Pen(wx.TRANSPARENT_PEN))
         dc.DrawRectangle(rect)
@@ -348,7 +354,27 @@ class GridCell:
             else:
                 dc.DrawText(self.text, rect.GetLeft()+3, rect.GetTop())
 
-        if self.border_width:
+        if grid_line_colour is not None:
+            dc.SetPen(wx.TRANSPARENT_PEN)
+            dc.SetBrush(wx.Brush(grid_line_colour))
+            dc.DrawRectangle(rect.GetLeft(), rect.GetBottom(), rect.GetWidth(), 1)
+            dc.DrawRectangle(rect.GetRight(), rect.GetTop(), 1, rect.GetHeight())
+
+        if self.border_width and grid_line_colour is not None:
+            # Keep each edge inside its cell so adjacent cell paints cannot break it.
+            dc.SetPen(wx.TRANSPARENT_PEN)
+            dc.SetBrush(wx.Brush(wx.BLACK))
+            width = min(self.border_width, rect.GetWidth())
+            height = min(self.border_width, rect.GetHeight())
+            if self.border_side & wx.TOP:
+                dc.DrawRectangle(rect.GetLeft(), rect.GetTop(), rect.GetWidth(), height)
+            if self.border_side & wx.BOTTOM:
+                dc.DrawRectangle(rect.GetLeft(), rect.GetBottom() - height + 1, rect.GetWidth(), height)
+            if self.border_side & wx.LEFT:
+                dc.DrawRectangle(rect.GetLeft(), rect.GetTop(), width, rect.GetHeight())
+            if self.border_side & wx.RIGHT:
+                dc.DrawRectangle(rect.GetRight() - width + 1, rect.GetTop(), width, rect.GetHeight())
+        elif self.border_width:
             dc.SetPen(wx.Pen(wx.BLACK, self.border_width))
             if self.border_side & wx.TOP:
                 dc.DrawLine(rect.GetLeft(), rect.GetTop(), rect.GetRight(), rect.GetTop())

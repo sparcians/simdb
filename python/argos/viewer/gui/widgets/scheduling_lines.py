@@ -210,8 +210,7 @@ class SchedulingLinesWidget(wx.Panel):
         self.show_grid_lines = show_grid_lines
         self.grid_line_color = grid_line_color
         if hasattr(self, 'grid') and self.grid:
-            self.grid.EnableGridLines(show_grid_lines)
-            self.grid.SetGridLineColour(self.grid_line_color)
+            self.grid.SetRendererGridLines(show_grid_lines, self.grid_line_color)
 
     def ApplyViewSettings(self, settings):
         custom_captions = settings.get('custom_captions', {})
@@ -530,8 +529,8 @@ class SchedulingLinesWidget(wx.Panel):
             self.grid.SetCellHighlightROPenWidth(0)
             self.grid.Bind(wx.grid.EVT_GRID_CELL_RIGHT_CLICK, self.__OnGridCellRightClick)
             self.grid.GetGridWindow().Bind(wx.EVT_MOTION, self.__OnGridMouseMotion)
-            self.grid.EnableGridLines(self.show_grid_lines)
-            self.grid.SetGridLineColour(self.grid_line_color)
+            self.grid.EnableGridLines(False)
+            self.grid.SetRendererGridLines(self.show_grid_lines, self.grid_line_color)
             self.grid.SetLabelBackgroundColour('white')
             self.grid.UsePaddingEverywhere(not self.minimize_grid_cells)
             self._grid_layouts_by_elem_path = copy.deepcopy(self._layouts_by_elem_path)

@@ -150,6 +150,52 @@ class SchedulingLinesCaptionsTest(unittest.TestCase):
         self.assertTrue(grid.GetCellBorderSide(2, 0) & wx.BOTTOM)
         self.assertTrue(grid.GetCellBorderSide(5, 1) & wx.BOTTOM)
 
+    def test_renderer_gridlines_keep_borders_solid(self):
+        grid = Grid(self.widget, self.frame, 3, 3)
+        self.widget.grid = grid
+        grid.SetRowMinimalAcceptableHeight(1)
+        grid.SetColMinimalAcceptableWidth(1)
+        for i in range(3):
+            grid.SetRowSize(i, 10)
+            grid.SetColSize(i, 10)
+        grid.SetCellSize(0, 0, 2, 1)
+        grid.SetCellBorder(0, 0, 1, wx.BOTTOM)
+        grid.SetCellBorder(1, 1, 1, wx.BOTTOM)
+        grid.SetCellBorder(1, 2, 1, wx.BOTTOM)
+        grid.SetCellBorder(2, 1, 2, wx.ALL)
+        grid.SetCellBackgroundColour(1, 1, (50, 80, 110))
+        grid.EnableGridLines(False)
+        grid.SetRendererGridLines(True, (180, 190, 200))
+
+        def render():
+            bitmap = wx.Bitmap(30, 30)
+            dc = wx.MemoryDC(bitmap)
+            dc.SetBackground(wx.Brush(wx.WHITE))
+            dc.Clear()
+            grid.Render(dc, (0, 0), (30, 30), (0, 0), (2, 2), 0)
+            dc.SelectObject(wx.NullBitmap)
+            return bitmap.ConvertToImage()
+
+        def pixel(image, x, y):
+            return image.GetRed(x, y), image.GetGreen(x, y), image.GetBlue(x, y)
+
+        image = render()
+        self.assertEqual([pixel(image, x, 19) for x in range(30)], [(0, 0, 0)] * 30)
+        self.assertEqual(pixel(image, 1, 9), (255, 255, 255))
+        self.assertEqual(pixel(image, 9, 9), (180, 190, 200))
+        self.assertEqual(pixel(image, 15, 9), (180, 190, 200))
+        self.assertEqual(pixel(image, 15, 15), (50, 80, 110))
+        self.assertEqual(pixel(image, 10, 25), (0, 0, 0))
+        self.assertEqual(pixel(image, 11, 25), (0, 0, 0))
+        self.assertEqual(pixel(image, 12, 25), (255, 255, 255))
+
+        grid.SetRendererGridLines(True, (20, 30, 40))
+        self.assertEqual(pixel(render(), 15, 9), (20, 30, 40))
+        grid.SetRendererGridLines(False, (20, 30, 40))
+        image = render()
+        self.assertEqual(pixel(image, 15, 9), (255, 255, 255))
+        self.assertEqual(pixel(image, 15, 19), (0, 0, 0))
+
     def test_grid_rebuilds_when_layout_changes_without_shape_change(self):
         old_grid = self.make_grid([5, 4, 3, 2, 1, 0])
         self.widget.SetSizer(wx.BoxSizer(wx.VERTICAL))
@@ -162,8 +208,8 @@ class SchedulingLinesCaptionsTest(unittest.TestCase):
         self.widget._prev_current_cycle_col = None
         self.widget._search_cell_borders = {}
         self.widget.minimize_grid_cells = False
-        self.widget.show_grid_lines = False
-        self.widget.grid_line_color = (0, 0, 0)
+        self.widget.show_grid_lines = True
+        self.widget.grid_line_color = (180, 190, 200)
         self.widget.use_rel_cyc_labels = False
         self.frame.simhier = self.widget.caption_mgr.simhier
         self.frame.simhier.GetCollectionID.return_value = 1
@@ -183,6 +229,8 @@ class SchedulingLinesCaptionsTest(unittest.TestCase):
         self.assertEqual(grid.GetCellValue(1, 0).strip(), 'foo[4-2]')
         self.assertEqual(grid.GetCellHighlightPenWidth(), 0)
         self.assertEqual(grid.GetCellHighlightROPenWidth(), 0)
+        self.assertFalse(grid.GridLinesEnabled())
+        self.assertEqual(grid.renderer.grid_line_colour, wx.Colour(180, 190, 200))
         self.assertGreater(grid.GetCellBorderWidth(0, 1), 0)
         self.widget._SchedulingLinesWidget__RasterizeAllCells()
         dc = wx.ScreenDC()
@@ -191,6 +239,11 @@ class SchedulingLinesCaptionsTest(unittest.TestCase):
                                 dc.GetTextExtent('Ag')[1] + 2)
         self.widget._SchedulingLinesWidget__RegenerateSchedulingLinesGrid(False)
         self.assertIs(self.widget.grid, grid)
+        self.widget.ApplyUserSettings({'show_grid_lines': False, 'grid_line_color': (20, 30, 40)})
+        self.assertIsNone(grid.renderer.grid_line_colour)
+        self.widget.ApplyUserSettings({'show_grid_lines': True, 'grid_line_color': (20, 30, 40)})
+        self.assertEqual(grid.renderer.grid_line_colour, wx.Colour(20, 30, 40))
+        self.assertFalse(grid.GridLinesEnabled())
 
 
 if __name__ == '__main__':
