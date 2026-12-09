@@ -1266,23 +1266,33 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
     SHOW_DID_LABEL = 'Show DID'
     MINIMIZE_GRID_CELLS_LABEL = 'Minimize grid cells'
     USE_REL_CYCLES_LABEL = 'Use relative cycles for column labels'
-    SHOW_GRID_LINES_LABEL = 'Show grid lines'
+    GRID_LINES_NONE = 'None'
+    GRID_LINES_WHITE = 'White'
+    GRID_LINES_GRAY = 'Gray'
     SHOW_ALL_COL = 0
     REVERSE_BINS_COL = 1
     FOCUS_BINS_COL = 0
 
+    @classmethod
+    def _GetGridLineChoices(cls):
+        """Returns (label, rgb) pairs in combobox order. 'None' has no color (grid lines hidden)."""
+        return [
+            (cls.GRID_LINES_NONE, None),
+            (cls.GRID_LINES_WHITE, (255, 255, 255)),
+            (cls.GRID_LINES_GRAY, (128, 128, 128)),
+        ]
+
     def __init__(
         self, parent, frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
-        initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines,
+        initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color=None,
         show_all_overrides=None, reverse_bins_paths=None, focus_bins_overrides=None,
         unfocused_bin_height=SchedulingLinesWidget.DEFAULT_UNFOCUSED_BIN_HEIGHT,
     ):
         self._num_samples_before = num_samples_before
         self._num_samples_after = num_samples_after
         self._unfocused_bin_height = unfocused_bin_height
-        # Use wxPython's system default grid line color
-        sys_color = wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE)
-        self._grid_line_color = (sys_color.red, sys_color.green, sys_color.blue)
+        self._grid_line_choices = self._GetGridLineChoices()
+        self._initial_grid_line_choice = self.__GetGridLineChoiceIndex(show_grid_lines, grid_line_color)
         chkboxes = [
             (self.SHOW_DETAILS_LABEL, show_details),
             (self.HIDE_EMPTY_ROWS_LABEL, hide_empty_rows),
@@ -1290,7 +1300,6 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
             (self.SHOW_DID_LABEL, show_did),
             (self.MINIMIZE_GRID_CELLS_LABEL, minimize_grid_cells),
             (self.USE_REL_CYCLES_LABEL, use_rel_cyc_labels),
-            (self.SHOW_GRID_LINES_LABEL, show_grid_lines)
         ]
         WidgetDataSelectionsDlg.__init__(
             self, parent, frame, elem_paths, queues_only=False, settings_chkboxes=chkboxes,
@@ -1307,6 +1316,19 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
             ],
         )
         self.ok_btn.Bind(wx.EVT_BUTTON, self.__OnOk)
+
+    def __GetGridLineChoiceIndex(self, show_grid_lines, grid_line_color):
+        if not show_grid_lines:
+            return 0
+        default_idx = next(i for i, (label, _) in enumerate(self._grid_line_choices) if label == self.GRID_LINES_WHITE)
+        if grid_line_color is None:
+            return default_idx
+
+        # Colors saved before the combobox existed may not be a preset, so use the closest one
+        def Distance(rgb):
+            return sum((a - b) ** 2 for a, b in zip(rgb, grid_line_color))
+        candidates = [i for i, (_, rgb) in enumerate(self._grid_line_choices) if rgb is not None]
+        return min(candidates, key=lambda i: Distance(self._grid_line_choices[i][1]))
 
     def _BuildSettingsArea(self, sizer):
         # Add num samples spinners first
@@ -1331,8 +1353,19 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         sizer.Add(gb_sizer, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 5)
         sizer.AddSpacer(10)
 
-        # Add parent's checkboxes (includes "Show grid lines")
+        # Add parent's checkboxes
         WidgetDataSelectionsDlg._BuildSettingsArea(self, sizer)
+
+        # Add grid line color combobox
+        grid_lines_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        grid_lines_label = wx.StaticText(self, label='Grid lines:')
+        self._grid_lines_combo = wx.ComboBox(
+            self, choices=[label for label, _ in self._grid_line_choices], style=wx.CB_READONLY,
+        )
+        self._grid_lines_combo.SetSelection(self._initial_grid_line_choice)
+        grid_lines_sizer.Add(grid_lines_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 12)
+        grid_lines_sizer.Add(self._grid_lines_combo, 0)
+        sizer.Add(grid_lines_sizer, 0, wx.TOP | wx.LEFT, 10)
 
         # Add unfocused bin height spinner
         unfocused_height_sizer = wx.BoxSizer(wx.HORIZONTAL)
@@ -1345,11 +1378,6 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         unfocused_height_sizer.Add(self._spin_unfocused_bin_height, 0)
         sizer.Add(unfocused_height_sizer, 0, wx.TOP | wx.LEFT, 10)
 
-        # Add color picker button
-        self._grid_color_btn = wx.Button(self, label='Grid line color')
-        self._grid_color_btn.Bind(wx.EVT_BUTTON, self.__OnChooseGridLineColor)
-        sizer.Add(self._grid_color_btn, 0, wx.TOP | wx.LEFT, 5)
-
         # Add edit captions button
         edit_captions_btn = wx.Button(self, label='Edit captions')
         edit_captions_btn.Bind(wx.EVT_BUTTON, self.__OnEditCaptions)
@@ -1360,18 +1388,6 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         if dlg.ShowModal() == wx.ID_OK:
             self._SetCustomCaptions(dlg.GetCustomCaptions())
         dlg.Destroy()
-
-    def __OnChooseGridLineColor(self, evt):
-        colour = wx.Colour(*self._grid_line_color)
-        colour_data = wx.ColourData()
-        colour_data.SetColour(colour)
-        with wx.ColourDialog(self, colour_data) as colour_dlg:
-            if colour_dlg.ShowModal() == wx.ID_OK:
-                colour = colour_dlg.GetColourData().GetColour()
-                new_color = (colour.red, colour.green, colour.blue)
-                if new_color != self._grid_line_color:
-                    self._grid_line_color = new_color
-                    self._settings_chkboxes_by_label[self.SHOW_GRID_LINES_LABEL].SetValue(True)
 
     def _OnWidgetCheckbox(self, label, checked):
         if label == self.HIDE_EMPTY_ROWS_LABEL:
@@ -1441,11 +1457,15 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
 
     @property
     def show_grid_lines(self):
-        return self.GetSettingCheckbox(self.SHOW_GRID_LINES_LABEL)
+        return self._grid_line_choices[self._grid_lines_combo.GetSelection()][1] is not None
 
     @property
     def grid_line_color(self):
-        return self._grid_line_color
+        """Selected color; when grid lines are hidden, the default (White) color is returned."""
+        rgb = self._grid_line_choices[self._grid_lines_combo.GetSelection()][1]
+        if rgb is not None:
+            return rgb
+        return next(rgb for label, rgb in self._grid_line_choices if label == self.GRID_LINES_WHITE)
 
     def __UpdateButtonStates(self, *args):
         WidgetDataSelectionsDlg.__UpdateButtonStates(self, *args)
@@ -1483,8 +1503,8 @@ The checkboxes are used to toggle the following:
 - "Use relative cycle labels"
   * When checked, the cycle labels in the grid will be shown relative to the current cycle rather than as absolute cycle numbers.
 
-- "Show grid lines"
-  * When checked, grid lines will be displayed in the widget, making it easier to distinguish individual cells.
+- "Grid lines" (dropdown: None, White, Gray; defaults to White)
+  * Sets the color of the grid lines displayed in the widget, making it easier to distinguish individual cells. Choose "None" to hide the grid lines.
 
 By default, the data captions in the far left column will be the full path e.g. "top.cpu.core0.decode.fetch_queue[3]", but you can edit the caption in this dialog. Replace the "Caption" with "Fetch Queue" to use shorter captions like "Fetch Queue[3]". Let's walk through a full example:
 
