@@ -94,7 +94,14 @@ class DataRetriever:
                 if isinstance(deserializer, StructDeserializer):
                     displayed_columns = deserializer.GetAllFieldNames()
 
-            auto_colorize_column = struct_settings['auto_colorize_column']
+            # The auto-colorize column is not stored in the layout file. It is derived
+            # from the struct's effective color key (e.g. "DID"), if any.
+            auto_colorize_column = None
+            if elem_path in self._dtypes_by_elem_path:
+                struct_name, _ = self.__GetStructViewMeta(elem_path)
+                if struct_name is not None:
+                    auto_colorize_column = self.dtype_inspector.GetEffectiveColorKey(struct_name) or None
+
             self._displayed_columns_by_elem_path[elem_path] = copy.deepcopy(displayed_columns)
             self._auto_colorize_column_by_elem_path[elem_path] = auto_colorize_column
 
