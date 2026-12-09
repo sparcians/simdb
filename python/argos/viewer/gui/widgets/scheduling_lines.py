@@ -18,9 +18,8 @@ class SchedulingLinesWidget(wx.Panel):
 
     @staticmethod
     def GetDefaultGridLineColor():
-        """Returns the system default grid line color."""
-        sys_color = wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE)
-        return (sys_color.red, sys_color.green, sys_color.blue)
+        """Returns the default grid line color (white)."""
+        return (255, 255, 255)
     
     DEFAULT_GRID_LINE_COLOR = None  # Will be computed dynamically
 

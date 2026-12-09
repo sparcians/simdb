@@ -388,13 +388,9 @@ class WidgetContainer(wx.Panel):
 
         dlg = SchedulingLinesEditDlg(
             self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
-            initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines,
+            initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color,
             show_all_overrides, reverse_bins_paths, focus_bins_overrides, unfocused_bin_height,
         )
-        
-        # Set initial grid_line_color on dialog from existing widget
-        if isinstance(self._widget, SchedulingLinesWidget):
-            dlg._grid_line_color = self._widget.grid_line_color
 
         # Everything in the dialog that affects the layout; comparing it before/after
         # tells us whether pressing OK actually changed anything
