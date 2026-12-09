@@ -1,6 +1,7 @@
 import wx, re
 from functools import partial
 from viewer.gui.widgets.scheduling_lines import SchedulingLinesWidget
+from viewer.gui.search_marker import SearchMarker
 
 class CheckboxColumn:
     """Per-path checkbox column of the selections list. Paths without an
@@ -1335,7 +1336,9 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color=None,
         show_all_overrides=None, reverse_bins_paths=None, focus_bins_overrides=None,
         unfocused_bin_height=SchedulingLinesWidget.DEFAULT_UNFOCUSED_BIN_HEIGHT,
+        search_marker_seconds=SearchMarker.DEFAULT_SHOW_SECONDS,
     ):
+        self._search_marker_seconds = search_marker_seconds
         self._num_samples_before = num_samples_before
         self._num_samples_after = num_samples_after
         self._unfocused_bin_height = unfocused_bin_height
@@ -1432,6 +1435,14 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         unfocused_height_sizer.Add(self._spin_unfocused_bin_height, 0)
         sizer.Add(unfocused_height_sizer, 0, wx.TOP | wx.LEFT, 10)
 
+        # Add search marker timeout
+        marker_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        marker_label = wx.StaticText(self, label='Search marker timeout (seconds):')
+        self._marker_seconds_text = wx.TextCtrl(self, value=f'{self._search_marker_seconds:g}', size=(60, -1))
+        marker_sizer.Add(marker_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 12)
+        marker_sizer.Add(self._marker_seconds_text, 0)
+        sizer.Add(marker_sizer, 0, wx.TOP | wx.LEFT, 10)
+
         # Add edit captions button
         edit_captions_btn = wx.Button(self, label='Edit captions')
         edit_captions_btn.Bind(wx.EVT_BUTTON, self.__OnEditCaptions)
@@ -1463,8 +1474,27 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
     def unfocused_bin_height(self):
         return self._spin_unfocused_bin_height.GetValue()
 
+    @property
+    def search_marker_seconds(self):
+        return float(self._marker_seconds_text.GetValue())
+
     def __OnOk(self, evt):
         self._CommitSpinEdit()
+        try:
+            seconds = self.search_marker_seconds
+            valid = SearchMarker.MIN_SHOW_SECONDS <= seconds <= SearchMarker.MAX_SHOW_SECONDS
+        except ValueError:
+            valid = False
+
+        if not valid:
+            wx.MessageBox(
+                f'The search marker timeout must be a number between {SearchMarker.MIN_SHOW_SECONDS:g} '
+                f'and {SearchMarker.MAX_SHOW_SECONDS:g} seconds.',
+                'Invalid Timeout', wx.OK | wx.ICON_ERROR,
+            )
+            self._marker_seconds_text.SetFocus()
+            return
+
         num_samples_before = self._spin_ticks_before.GetValue()
         num_samples_after = self._spin_ticks_after.GetValue()
         if num_samples_before + num_samples_after > 250:

@@ -1,4 +1,5 @@
 import wx, yaml, os, sqlite3, tempfile
+from viewer.gui.search_marker import SearchMarker
 from viewer.gui.dialogs.save_view_choice import SaveViewChoiceDlg, SAVE_TO_CURRENT, SAVE_AS_AVF, SAVE_AS_DB
 
 LAST_KNOWN_VIEW_TABLE = 'ArgosLastKnownView'
@@ -427,13 +428,20 @@ class ViewSettings:
         # We only need to store the settings once since they apply globally to the widget type
         sched_lines_widgets = self._frame.inspector.GetAllSchedulingLinesWidgets()
         if sched_lines_widgets:
-            return sched_lines_widgets[0].GetCurrentUserSettings()
+            settings = dict(sched_lines_widgets[0].GetCurrentUserSettings())
+        else:
+            settings = dict(self._scheduling_lines_user_settings)
 
-        return {}
+        # Not tied to any widget instance: it applies to every search marker
+        settings['search_marker_seconds'] = SearchMarker.show_seconds
+        return settings
 
     def __ApplySchedulingLinesWidgetUserSettings(self, settings):
         # Store the settings globally so they can be applied to new SchedulingLinesWidgets
         self._scheduling_lines_user_settings = settings
+        seconds = settings.get('search_marker_seconds', SearchMarker.DEFAULT_SHOW_SECONDS)
+        if isinstance(seconds, (int, float)) and SearchMarker.MIN_SHOW_SECONDS <= seconds <= SearchMarker.MAX_SHOW_SECONDS:
+            SearchMarker.show_seconds = float(seconds)
 
     def GetSchedulingLinesWidgetUserSettings(self):
         # This can be called by SchedulingLinesWidget instances to get the saved user settings
