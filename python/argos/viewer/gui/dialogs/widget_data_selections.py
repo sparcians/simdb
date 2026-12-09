@@ -1,30 +1,56 @@
 import wx, re
 from functools import partial
 from viewer.gui.widgets.scheduling_lines import SchedulingLinesWidget
+from viewer.gui.search_marker import SearchMarker
 
 class CheckboxColumn:
     """Per-path checkbox column of the selections list. Paths without an
-    explicit state follow the column's default."""
+    explicit state follow the column's default.
+    If get_max is given, the checkbox only applies to containers (get_max(path) is truthy).
+    Paths known not to be containers have no checkbox. Paths whose data type is unknown
+    (is_known(path) is False) show "n/a*" until clicked. Clicking cycles through checked, unchecked,
+    and back to "n/a*" (follow the default)."""
     CHECKED = '\u2611'
     UNCHECKED = '\u2610'
 
-    def __init__(self, label, width, default=False, initial_states=None):
+    def __init__(self, label, width, default=False, initial_states=None, get_max=None, is_known=None):
         self.label = label
         self.width = width
         self.default = default
         self.states = dict(initial_states or {})
+        self.get_max = get_max
+        self.is_known = is_known or (lambda path: True)
+
+    def IsApplicable(self, path):
+        return self.get_max is None or bool(self.get_max(path))
+
+    def IsFreeform(self, path):
+        return bool(path) and not self.IsApplicable(path) and not self.is_known(path)
+
+    def IsEditable(self, path):
+        return bool(path) and (self.IsApplicable(path) or self.IsFreeform(path))
 
     def IsChecked(self, path):
         return self.states.get(path, self.default)
 
+    def HasExplicitState(self, path):
+        return path in self.states
+
     def Toggle(self, path):
-        self.states[path] = not self.IsChecked(path)
+        if not self.IsFreeform(path):
+            self.states[path] = not self.IsChecked(path)
+        elif path not in self.states:
+            self.states[path] = True
+        elif self.states[path]:
+            self.states[path] = False
+        else:
+            del self.states[path]
 
     def GetOverrides(self, selected_paths):
         # Only states that differ from the default are meaningful
         return {
             path: checked for path, checked in self.states.items()
-            if checked != self.default and path in selected_paths
+            if checked != self.default and path in selected_paths and self.IsEditable(path)
         }
 
 class SpinColumn:
@@ -70,6 +96,7 @@ class WidgetDataSelectionsDlg(wx.Dialog):
     SPIN_UNKNOWN_TEXT = 'n/a*'
     SPIN_NA_TOOLTIP = 'This is not a container'
     SPIN_UNKNOWN_TOOLTIP = 'Data type unknown. Enter a whole number, min: 1 (no max)'
+    CHECKBOX_UNKNOWN_TOOLTIP = 'Data type unknown. Click to cycle: checked, unchecked, n/a* (use default)'
 
     def __init__(
         self, parent, frame, elem_paths, queues_only=False, single_selection=False,
@@ -207,7 +234,7 @@ class WidgetDataSelectionsDlg(wx.Dialog):
             self.selections_list.Bind(wx.EVT_LEFT_DCLICK, self.__OnListCellDoubleClick)
             if self._checkbox_columns or self._spin_columns:
                 self.selections_list.Bind(wx.EVT_LEFT_DOWN, self.__OnListLeftDown)
-            if self._spin_columns:
+            if self._checkbox_columns or self._spin_columns:
                 self.selections_list.Bind(wx.EVT_MOTION, self.__OnListMotion)
         else:
             self.hier_tree.Bind(wx.EVT_TREE_SEL_CHANGED, self.__OnTreeSelectionChanged)
@@ -265,7 +292,21 @@ class WidgetDataSelectionsDlg(wx.Dialog):
     def __UpdateColumnCells(self, item):
         path = self.selections_list.GetItemText(item, 0)
         for i, col in enumerate(self._checkbox_columns):
-            self.selections_list.SetItem(item, 2 + i, col.CHECKED if col.IsChecked(path) else col.UNCHECKED)
+            unknown_label = col.IsFreeform(path) and not col.HasExplicitState(path)
+            if unknown_label:
+                text = self.SPIN_UNKNOWN_TEXT
+            elif col.IsEditable(path):
+                text = col.CHECKED if col.IsChecked(path) else col.UNCHECKED
+            elif col.get_max is not None:
+                text = self.SPIN_NA_TEXT if path else ''
+            else:
+                text = col.CHECKED if col.IsChecked(path) else col.UNCHECKED
+            cell = wx.ListItem()
+            cell.SetId(item)
+            cell.SetColumn(2 + i)
+            cell.SetText(text)
+            cell.SetTextColour(wx.RED if unknown_label else self.selections_list.GetForegroundColour())
+            self.selections_list.SetItem(cell)
         for i, col in enumerate(self._spin_columns):
             value = col.GetValue(path)
             unknown_label = value is None and col.IsFreeform(path)
@@ -284,7 +325,7 @@ class WidgetDataSelectionsDlg(wx.Dialog):
 
     def __ToggleCheckbox(self, item, col_idx):
         path = self.selections_list.GetItemText(item, 0)
-        if not path:
+        if not self._checkbox_columns[col_idx].IsEditable(path):
             return
         self._checkbox_columns[col_idx].Toggle(path)
         self.__UpdateColumnCells(item)
@@ -303,7 +344,15 @@ class WidgetDataSelectionsDlg(wx.Dialog):
         item, _, col = self.selections_list.HitTestSubItem(evt.GetPosition())
         tooltip = ''
         spin_col_idx = col - self.__SpinColStart()
-        if item != wx.NOT_FOUND and 0 <= spin_col_idx < len(self._spin_columns):
+        chk_col_idx = col - 2
+        if item != wx.NOT_FOUND and 0 <= chk_col_idx < len(self._checkbox_columns):
+            path = self.selections_list.GetItemText(item, 0)
+            chk_col = self._checkbox_columns[chk_col_idx]
+            if chk_col.IsFreeform(path):
+                tooltip = self.CHECKBOX_UNKNOWN_TOOLTIP
+            elif path and not chk_col.IsApplicable(path):
+                tooltip = self.SPIN_NA_TOOLTIP
+        elif item != wx.NOT_FOUND and 0 <= spin_col_idx < len(self._spin_columns):
             path = self.selections_list.GetItemText(item, 0)
             if self._spin_columns[spin_col_idx].IsFreeform(path):
                 tooltip = self.SPIN_UNKNOWN_TOOLTIP
@@ -1287,7 +1336,9 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color=None,
         show_all_overrides=None, reverse_bins_paths=None, focus_bins_overrides=None,
         unfocused_bin_height=SchedulingLinesWidget.DEFAULT_UNFOCUSED_BIN_HEIGHT,
+        search_marker_seconds=SearchMarker.DEFAULT_SHOW_SECONDS,
     ):
+        self._search_marker_seconds = search_marker_seconds
         self._num_samples_before = num_samples_before
         self._num_samples_after = num_samples_after
         self._unfocused_bin_height = unfocused_bin_height
@@ -1305,8 +1356,14 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
             self, parent, frame, elem_paths, queues_only=False, settings_chkboxes=chkboxes,
             editable_captions=True, initial_captions=initial_captions,
             dlg_help_text=SCHEDULING_LINES_HELP, checkbox_columns=[
-                CheckboxColumn('Show All', 80, default=not hide_empty_rows, initial_states=show_all_overrides),
-                CheckboxColumn('Reverse Bins', 100, initial_states={p: True for p in reverse_bins_paths or []}),
+                CheckboxColumn(
+                    'Show All', 80, default=not hide_empty_rows, initial_states=show_all_overrides,
+                    get_max=frame.simhier.GetCapacityByElemPath, is_known=frame.simhier.IsDataTypeKnown,
+                ),
+                CheckboxColumn(
+                    'Reverse Bins', 100, initial_states={p: True for p in reverse_bins_paths or []},
+                    get_max=frame.simhier.GetCapacityByElemPath, is_known=frame.simhier.IsDataTypeKnown,
+                ),
             ],
             spin_columns=[
                 SpinColumn(
@@ -1378,6 +1435,14 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
         unfocused_height_sizer.Add(self._spin_unfocused_bin_height, 0)
         sizer.Add(unfocused_height_sizer, 0, wx.TOP | wx.LEFT, 10)
 
+        # Add search marker timeout
+        marker_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        marker_label = wx.StaticText(self, label='Search marker timeout (seconds):')
+        self._marker_seconds_text = wx.TextCtrl(self, value=f'{self._search_marker_seconds:g}', size=(60, -1))
+        marker_sizer.Add(marker_label, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 12)
+        marker_sizer.Add(self._marker_seconds_text, 0)
+        sizer.Add(marker_sizer, 0, wx.TOP | wx.LEFT, 10)
+
         # Add edit captions button
         edit_captions_btn = wx.Button(self, label='Edit captions')
         edit_captions_btn.Bind(wx.EVT_BUTTON, self.__OnEditCaptions)
@@ -1409,8 +1474,27 @@ class SchedulingLinesEditDlg(WidgetDataSelectionsDlg):
     def unfocused_bin_height(self):
         return self._spin_unfocused_bin_height.GetValue()
 
+    @property
+    def search_marker_seconds(self):
+        return float(self._marker_seconds_text.GetValue())
+
     def __OnOk(self, evt):
         self._CommitSpinEdit()
+        try:
+            seconds = self.search_marker_seconds
+            valid = SearchMarker.MIN_SHOW_SECONDS <= seconds <= SearchMarker.MAX_SHOW_SECONDS
+        except ValueError:
+            valid = False
+
+        if not valid:
+            wx.MessageBox(
+                f'The search marker timeout must be a number between {SearchMarker.MIN_SHOW_SECONDS:g} '
+                f'and {SearchMarker.MAX_SHOW_SECONDS:g} seconds.',
+                'Invalid Timeout', wx.OK | wx.ICON_ERROR,
+            )
+            self._marker_seconds_text.SetFocus()
+            return
+
         num_samples_before = self._spin_ticks_before.GetValue()
         num_samples_after = self._spin_ticks_after.GetValue()
         if num_samples_before + num_samples_after > 250:
@@ -1482,9 +1566,11 @@ The checkboxes are used to toggle the following:
 - "Hide always-empty queue bins"
   * If checked, never-collected bins will be squashed into a bin range e.g. "Fetch Queue[28-31]" will be used if this queue never exceeded size 28 for capacity 32. If unchecked, "Fetch Queue[28]" through "Fetch Queue [31]" will be expanded in the grid and will always be empty.
   * The "Show All" column in the list of selections overrides this setting for an individual element. It is checked (show every bin) when this checkbox is unchecked, and unchecked when this checkbox is checked, until you click it to override the global setting for that element.
+  * The "Show All" cell shows "n/a" for elements that are not queues. If it is not known whether an element is a queue (it was never collected or instantiated in the simulator), the cell shows a red "n/a*" (meaning the global setting is used); click it to cycle through checked, unchecked, and back to "n/a*".
 
 - "Reverse Bins" (column in the list of selections, unchecked by default)
   * When checked for an element, its bins are listed in ascending order ("foo[0]", "foo[1]", "foo[2]") instead of the default descending order ("foo[2]", "foo[1]", "foo[0]").
+  * Like "Show All", the cell shows "n/a" for non-queues and a red, clickable "n/a*" for elements whose data type is unknown.
 
 - "Focus Bins" (column in the list of selections, defaults to the queue's capacity)
   * Click the cell to edit it. The value ranges from 1 to the queue's capacity. It shows "n/a" for elements that are not queues.

@@ -4,6 +4,7 @@ from viewer.gui.widgets.queue_utiliz import QueueUtilizWidget
 from viewer.gui.widgets.scheduling_lines import SchedulingLinesWidget
 from viewer.gui.widgets.summary_views import SummaryViews
 from viewer.gui.widgets.iterable_struct import IterableStruct
+from viewer.gui.search_marker import SearchMarker
 from viewer.gui.dialogs.widget_data_selections import WidgetDataSelectionsDlg
 from viewer.gui.dialogs.widget_data_selections import SchedulingLinesEditDlg
 
@@ -390,6 +391,7 @@ class WidgetContainer(wx.Panel):
             self, self.frame, elem_paths, num_samples_before, num_samples_after, show_details, hide_empty_rows, enable_tooltips, show_did,
             initial_captions, minimize_grid_cells, use_rel_cyc_labels, show_grid_lines, grid_line_color,
             show_all_overrides, reverse_bins_paths, focus_bins_overrides, unfocused_bin_height,
+            SearchMarker.show_seconds,
         )
 
         # Everything in the dialog that affects the layout; comparing it before/after
@@ -407,6 +409,10 @@ class WidgetContainer(wx.Panel):
 
         result = dlg.ShowModal()
         if result == wx.ID_OK:
+            if dlg.search_marker_seconds != SearchMarker.show_seconds:
+                SearchMarker.show_seconds = dlg.search_marker_seconds
+                self.frame.view_settings.SaveUserSettings()
+
             elem_paths = dlg.GetSelectedElemPaths()
             num_samples_before = dlg.num_samples_before
             num_samples_after = dlg.num_samples_after
