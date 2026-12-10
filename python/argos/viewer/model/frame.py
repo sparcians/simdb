@@ -709,8 +709,8 @@ class ArgosFrame(wx.Frame):
         if key is None:
             key = ' '.join(f'{k}({v})' for k, v in data)
 
-        return (self.widget_renderer.GetAutoColor(key, elem_path),
-                self.widget_renderer.GetAutoTag(key, elem_path))
+        return (self.widget_renderer.GetAutoColor(key),
+                self.widget_renderer.GetAutoTag(key))
 
     class SearchResult:
         def __init__(self, frame, tick, cid, nvps):

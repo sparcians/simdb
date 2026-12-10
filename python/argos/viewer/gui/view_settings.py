@@ -258,7 +258,7 @@ class ViewSettings:
             prompt += " before " + before
         prompt += "?"
 
-        dlg = SaveViewChoiceDlg(prompt, layout_name)
+        dlg = SaveViewChoiceDlg(prompt, layout_name, os.path.basename(self._frame.db_path))
         result = dlg.ShowModal()
         dlg.Destroy()
 

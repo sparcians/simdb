@@ -78,13 +78,13 @@ class WidgetRenderer:
     def GoToEnd(self):
         self.GoToTick(self._end_tick)
 
-    def GetAutoColor(self, value, elem_path=None):
-        idx = self.__GetAutoIndex(value, elem_path)
+    def GetAutoColor(self, value):
+        idx = self.__GetAutoIndex(value, None)
         brushes = autocoloring.BACKGROUND_BRUSHES
         return brushes[idx % len(brushes)].GetColour()
 
-    def GetAutoTag(self, value, elem_path=None):
-        idx = self.__GetAutoIndex(value, elem_path)
+    def GetAutoTag(self, value):
+        idx = self.__GetAutoIndex(value, None)
         return self._auto_tag_list[idx % len(self._auto_tag_list)]
 
     def __UpdateWidgetsOnCurrentTab(self):
