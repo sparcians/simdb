@@ -8,8 +8,9 @@ SAVE_AS_DB = wx.NewIdRef()
 
 class SaveViewChoiceDlg(wx.Dialog):
     # If layout_name is given, a layout file is attached: offer to save back to it (or to a
-    # new .alf) but never to the database. Otherwise offer a new .alf or the database.
-    def __init__(self, prompt='Save layout?', layout_name=None):
+    # new .alf) but never to the database. Otherwise offer the database (labeled with
+    # db_name) or a new .alf.
+    def __init__(self, prompt='Save layout?', layout_name=None, db_name='*.db'):
         super().__init__(None, title='Save Layout')
 
         sizer = wx.BoxSizer(wx.VERTICAL)
@@ -20,7 +21,7 @@ class SaveViewChoiceDlg(wx.Dialog):
         if layout_name:
             choices = [(layout_name, SAVE_TO_CURRENT), ('*.alf', SAVE_AS_AVF)]
         else:
-            choices = [('*.alf', SAVE_AS_AVF), ('*.db', SAVE_AS_DB)]
+            choices = [(db_name, SAVE_AS_DB), ('*.alf', SAVE_AS_AVF)]
         choices += [('Skip', wx.ID_NO), ('Cancel', wx.ID_CANCEL)]
 
         button_sizer = wx.BoxSizer(wx.HORIZONTAL)
