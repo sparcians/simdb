@@ -9,6 +9,7 @@ class ViewSettings:
         self._views_dir = os.getcwd()
         self._view_file = None
         self._frame = None
+        self.on_view_file_changed = None
         self._dirty = False
         self._read_only = read_only
         self._tick_overridden = False
@@ -45,6 +46,8 @@ class ViewSettings:
             self._views_dir = os.path.dirname(view_file)
 
         self.__UpdateTitle()
+        if self.on_view_file_changed:
+            self.on_view_file_changed(view_file)
 
     @property
     def dirty(self):
@@ -344,10 +347,11 @@ class ViewSettings:
         self._clean_undo_index = -1  # No undo state matches a saved file anymore
         self.SetDirty(True)
 
-    def OnFrameClosing(self):
-        # Returns True if Argos can be closed after calling this method.
+    def OnFrameClosing(self, before=None):
+        # Returns True if Argos (or just the database, if 'before' describes what is
+        # about to happen instead) can be closed after calling this method.
         self.SaveUserSettings()
-        return self.__PromptToSave()
+        return self.__PromptToSave(before)
 
     def __WriteViewSettings(self, view_file):
         if self._read_only:

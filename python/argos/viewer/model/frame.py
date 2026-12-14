@@ -14,6 +14,7 @@ from viewer.gui.widgets.button import CreateButton
 from viewer.gui.dialogs.search import Search
 from viewer.gui.dialogs.font_settings import FontSettingsDlg
 from viewer.gui.font_settings import FontSettings, FontRole
+from viewer.gui.database_menu import DatabaseMenu
 
 def _SetRequesterFont(requester, font):
     requester.SetFont(font)
@@ -37,7 +38,7 @@ class ArgosFrame(wx.Frame):
     # and are scaled proportionally when the button font size changes.
     BUTTON_BASE_POINT_SIZE = 10
 
-    def __init__(self, db_path, view_settings):
+    def __init__(self, db_path, view_settings, workspace):
         super().__init__(None, title=db_path)
 
         # Font sizes are user settings (not part of the layout). Widgets register the
@@ -82,6 +83,8 @@ class ArgosFrame(wx.Frame):
         save_view_as = file_menu.Append(wx.ID_SAVEAS, 'Save Layout &As...\tCtrl+Shift+S', 'Save the current layout to a new file')
         detach_view = file_menu.Append(wx.ID_ANY, '&Detach Layout', 'Keep the current settings but disassociate them from the layout file')
         file_menu.AppendSeparator()
+        self.database_menu = DatabaseMenu(self, file_menu, workspace, can_close=True)
+        file_menu.AppendSeparator()
         exit_argos = file_menu.Append(wx.ID_EXIT, 'E&xit\tAlt+F4', 'Exit Argos')
 
         self.Bind(wx.EVT_MENU, self.__OnNewView, new_view)
@@ -108,6 +111,8 @@ class ArgosFrame(wx.Frame):
         shortcuts_menu = wx.Menu()
         search_item = shortcuts_menu.Append(wx.ID_ANY, '&Search\tCtrl+F', 'Search the collected data')
         add_tab_item = shortcuts_menu.Append(wx.ID_ANY, 'Add &Tab\tCtrl+T', 'Add a new tab')
+        # Same menu item ID as File > Close Database, so no separate binding is needed.
+        shortcuts_menu.Append(self.database_menu.close_db_id, '&Close Database\tCtrl+W', 'Close the database and its layout')
 
         self.Bind(wx.EVT_MENU, self.__RunSearchDialog, search_item)
         self.Bind(wx.EVT_MENU, lambda event: self.inspector.ShowAddTabDialog(), add_tab_item)
@@ -123,6 +128,13 @@ class ArgosFrame(wx.Frame):
         sizer.Add(self.search_results_panel, 0, wx.EXPAND)
         sizer.Add(self.playback_bar, 0, wx.EXPAND)
         self.SetSizer(sizer)
+
+    def CloseConnections(self):
+        for conn in (self.db, self.data_retriever._db, self.dtype_inspector._conn):
+            try:
+                conn.close()
+            except Exception:
+                pass
 
     def PostLoad(self, view_file):
         self.view_settings.PostLoad(self, view_file)

@@ -563,8 +563,19 @@ playback controls and the widgets update.</p>
 <div class="content">
 <pre class="highlightjs highlight"><code class="language-bash hljs" data-lang="bash">python3 argos.py --database path/to/collected.db
 python3 argos.py --database path/to/collected.db --layout-file layout.alf
-python3 argos.py --database path/to/collected.db --layout-file layout.alf --read-only</code></pre>
+python3 argos.py --database path/to/collected.db --layout-file layout.alf --read-only
+python3 argos.py</code></pre>
 </div>
+</div>
+<div class="paragraph">
+<p>Launching with no arguments opens a blank window with no database. Use
+<strong>File &gt; Open Database&#8230;&#8203;</strong> to pick one, or <strong>File &gt; Recents</strong> to reopen a database
+you used before. Recents are listed as <code>foo.db</code> or, when a layout file was last
+open on that database, <code>foo.db (foo_layout.alf)</code>; picking one reopens both.
+<strong>File &gt; Close Database</strong> returns to the blank window. Opening or closing a
+database also closes its layout, so if the layout has unsaved changes you are
+first asked whether to save them. A database opened this way starts with an
+unnamed layout, exactly as if it had been launched without <code>--layout-file</code>.</p>
 </div>
 <table class="tableblock frame-all grid-all stretch">
 <colgroup>
@@ -580,11 +591,12 @@ python3 argos.py --database path/to/collected.db --layout-file layout.alf --read
 <tbody>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>--database</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Required.</strong> Path to the SimDB database produced by the Argos collector.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Optional.</strong> Path to the SimDB database produced by the Argos collector. If
+omitted, Argos starts with no database open.</p></td>
 </tr>
 <tr>
 <td class="tableblock halign-left valign-top"><p class="tableblock"><code>--layout-file</code></p></td>
-<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Optional.</strong> Path to a saved <a href="#sec-layout-files">layout file</a> (<code>*.alf</code>) to
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>Optional.</strong> Requires <code>--database</code>. Path to a saved <a href="#sec-layout-files">layout file</a> (<code>*.alf</code>) to
 open with. If supplied, this layout is always used, even if the database has
 a last-known view saved from a previous session.</p></td>
 </tr>
@@ -1175,7 +1187,12 @@ values have no search menu.)</p>
 </li>
 <li>
 <p><strong>Scheduling Lines</strong>: right-click a data cell (or the detailed packet column)
-that holds a struct. The menu lists all of that struct&#8217;s fields.</p>
+that holds a struct. The menu lists all of that struct&#8217;s fields. Any data
+cell of a collected path, including an empty one, also offers <strong>Go to
+previous cycle where this changes</strong> and <strong>Go to next cycle where this
+changes</strong>. These move playback so that the cycle where the data changes to a
+different value appears in the column you clicked. Going to or from an
+empty cell is not a change; only a different non-empty value counts.</p>
 </li>
 </ul>
 </div>
@@ -1431,7 +1448,7 @@ hatched out with a tooltip explaining it was never collected.</p>
 </div>
 <div id="footer">
 <div id="footer-text">
-Last updated 2026-11-18 12:56:12 -0600
+Last updated 2026-12-14 15:13:05 -0600
 </div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/9.18.3/highlight.min.js"></script>
