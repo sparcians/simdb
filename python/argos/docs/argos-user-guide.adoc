@@ -57,17 +57,28 @@ The viewer is launched from the command line as `argos.py`:
 python3 argos.py --database path/to/collected.db
 python3 argos.py --database path/to/collected.db --layout-file layout.alf
 python3 argos.py --database path/to/collected.db --layout-file layout.alf --read-only
+python3 argos.py
 ----
+
+Launching with no arguments opens a blank window with no database. Use
+*File > Open Database...* to pick one, or *File > Recents* to reopen a database
+you used before. Recents are listed as `foo.db` or, when a layout file was last
+open on that database, `foo.db (foo_layout.alf)`; picking one reopens both.
+*File > Close Database* returns to the blank window. Opening or closing a
+database also closes its layout, so if the layout has unsaved changes you are
+first asked whether to save them. A database opened this way starts with an
+unnamed layout, exactly as if it had been launched without `--layout-file`.
 
 [cols="1,3", options="header"]
 |===
 | Flag | Meaning
 
 | `--database`
-| *Required.* Path to the SimDB database produced by the Argos collector.
+| *Optional.* Path to the SimDB database produced by the Argos collector. If
+omitted, Argos starts with no database open.
 
 | `--layout-file`
-| *Optional.* Path to a saved xref:sec-layout-files[layout file] (`*.alf`) to
+| *Optional.* Requires `--database`. Path to a saved xref:sec-layout-files[layout file] (`*.alf`) to
 open with. If supplied, this layout is always used, even if the database has
 a last-known view saved from a previous session.
 

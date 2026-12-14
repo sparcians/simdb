@@ -34,33 +34,6 @@ class ClockPopup(wx.ComboPopup):
         self.selection_callback()
 
 
-class _TimeValuePopup(wx.Dialog):
-    def __init__(self, parent, pos, value):
-        super(_TimeValuePopup, self).__init__(parent, style=wx.BORDER_SIMPLE, pos=pos)
-        self.text_ctrl = wx.TextCtrl(self, value=str(value), style=wx.TE_PROCESS_ENTER)
-        self.text_ctrl.Bind(wx.EVT_TEXT_ENTER, self.__OnEnter)
-        self.Bind(wx.EVT_CHAR_HOOK, self.__OnCharHook)
-
-        sizer = wx.BoxSizer(wx.VERTICAL)
-        sizer.Add(self.text_ctrl, 0, wx.EXPAND)
-        self.SetSizer(sizer)
-        self.Fit()
-        self.text_ctrl.SetFocus()
-        self.text_ctrl.SelectAll()
-
-    def __OnEnter(self, event):
-        self.EndModal(wx.ID_OK)
-
-    def __OnCharHook(self, event):
-        if event.GetKeyCode() == wx.WXK_ESCAPE:
-            self.EndModal(wx.ID_CANCEL)
-        else:
-            event.Skip()
-
-    def GetValue(self):
-        return self.text_ctrl.GetValue()
-
-
 class PlaybackBar(wx.Panel):
     def __init__(self, frame):
         super(PlaybackBar, self).__init__(frame, size=(frame.GetSize().width, -1))
@@ -95,13 +68,23 @@ class PlaybackBar(wx.Panel):
         self.current_tick_text = wx.StaticText(self, label='tick:{}'.format(widget_renderer.tick))
         self.__UpdateTimeLabels(widget_renderer.tick)
 
-        # Make the cycle/tick look like a hyperlink
+        # Make the cycle/tick look like a hyperlink (not clickable; purely cosmetic)
         self.current_cyc_text.SetForegroundColour(wx.BLUE)
         self.current_tick_text.SetForegroundColour(wx.BLUE)
 
-        # Callbacks for the cycle/tick so we can call GoToTick() for a manually-entered time point.
-        self.current_cyc_text.Bind(wx.EVT_LEFT_UP, self.__GoToExactCycle)
-        self.current_tick_text.Bind(wx.EVT_LEFT_UP, self.__GoToExactTick)
+        # Lets the user type an exact tick/cycle to jump to.
+        self.time_value_ctrl = wx.TextCtrl(self, value=str(widget_renderer.tick), style=wx.TE_PROCESS_ENTER)
+        text_dc = wx.ClientDC(self.time_value_ctrl)
+        text_dc.SetFont(self.time_value_ctrl.GetFont())
+        max_tick_width = text_dc.GetTextExtent(str(widget_renderer.end_tick))[0]
+        self.time_value_ctrl.SetMinSize((max_tick_width + 20, -1))
+        self.go_to_tick_button = frame.CreateTrackedButton(self, label='Go to tick')
+        self.go_to_cycle_button = frame.CreateTrackedButton(self, label='Go to cycle')
+        self.time_value_ctrl.Bind(wx.EVT_TEXT, self.__OnTimeValueChanged)
+        self.time_value_ctrl.Bind(wx.EVT_TEXT_ENTER, self.__OnGoToTick)
+        self.go_to_tick_button.Bind(wx.EVT_BUTTON, self.__OnGoToTick)
+        self.go_to_cycle_button.Bind(wx.EVT_BUTTON, self.__OnGoToCycle)
+        self.__UpdateGoToTimeButtons()
 
         self.minus_30_button = frame.CreateTrackedButton(self, label='-30')
         self.minus_10_button = frame.CreateTrackedButton(self, label='-10')
@@ -157,6 +140,12 @@ class PlaybackBar(wx.Panel):
         nav_sizer.Add(self.plus_30_button, 0, wx.ALIGN_CENTER_VERTICAL)
         row1.Add(nav_sizer)
         row1.AddStretchSpacer(1)
+
+        go_to_time_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        go_to_time_sizer.Add(self.time_value_ctrl, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 3)
+        go_to_time_sizer.Add(self.go_to_tick_button, 0, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 3)
+        go_to_time_sizer.Add(self.go_to_cycle_button, 0, wx.ALIGN_CENTER_VERTICAL)
+        row1.Add(go_to_time_sizer, 0, wx.ALIGN_CENTER_VERTICAL)
 
         row2 = wx.BoxSizer(wx.HORIZONTAL)
         row2.Add(self.cyc_start_text, 0, wx.ALIGN_CENTER_VERTICAL | wx.LEFT | wx.RIGHT, 2)
@@ -226,6 +215,7 @@ class PlaybackBar(wx.Panel):
                 lower_edge += 1
             current_tick = lower_edge * period
         self.__UpdateRangeLabels()
+        self.__UpdateGoToTimeButtons()
         widget_renderer.GoToTick(current_tick)
 
     def GetCurrentViewSettings(self):
@@ -262,6 +252,7 @@ class PlaybackBar(wx.Panel):
                 lower_edge += 1
             current_tick = lower_edge * period
         self.__UpdateRangeLabels()
+        self.__UpdateGoToTimeButtons()
         widget_renderer.GoToTick(current_tick, update_widgets)
 
     def GetCurrentUserSettings(self):
@@ -311,57 +302,67 @@ class PlaybackBar(wx.Panel):
         widget_renderer = self.frame.widget_renderer
         widget_renderer.GoToEnd()
 
-    def __PromptForTimeValue(self, event, unit, current_value):
-        click_position = event.GetEventObject().ClientToScreen(event.GetPosition())
-        dlg = _TimeValuePopup(self, click_position, current_value)
-
-        display_index = wx.Display.GetFromPoint(click_position)
-        display = wx.Display(display_index) if display_index != wx.NOT_FOUND else wx.Display()
-        display_area = display.GetClientArea()
-        dialog_size = dlg.GetSize()
-        x = min(max(click_position.x, display_area.x),
-                max(display_area.x, display_area.x + display_area.width - dialog_size.width))
-        y = min(max(click_position.y, display_area.y),
-                max(display_area.y, display_area.y + display_area.height - dialog_size.height))
-        dlg.SetPosition((x, y))
-
-        try:
-            if dlg.ShowModal() != wx.ID_OK:
-                return None
-            try:
-                return int(dlg.GetValue().strip())
-            except ValueError:
-                wx.MessageBox('Enter a valid integer {}.'.format(unit), 'Invalid Value',
-                              wx.OK | wx.ICON_ERROR, self)
-                return None
-        finally:
-            dlg.Destroy()
-
-    def __GoToExactCycle(self, event):
+    def __GetTickRange(self):
         widget_renderer = self.frame.widget_renderer
+        return int(widget_renderer.start_tick), int(widget_renderer.end_tick)
+
+    def __GetCycleRange(self):
+        # None means no clock is selected, so cycles aren't a meaningful unit right now.
         period = self.clock_periods.get(self.clock_combobox.GetValue())
         if not period:
-            return
+            return None
 
-        period = int(period)
-        current_cycle = int(widget_renderer.tick) // period
-        cycle = self.__PromptForTimeValue(event, 'cycle', current_cycle)
-        if cycle is None:
-            return
-
-        start_cycle = int(widget_renderer.start_tick) // period
-        end_cycle = int(widget_renderer.end_tick) // period
-        cycle = min(max(cycle, start_cycle), end_cycle)
-        widget_renderer.GoToTick(cycle * period)
-
-    def __GoToExactTick(self, event):
         widget_renderer = self.frame.widget_renderer
-        tick = self.__PromptForTimeValue(event, 'tick', widget_renderer.tick)
-        if tick is None:
+        period = int(period)
+        return int(widget_renderer.start_tick) // period, int(widget_renderer.end_tick) // period
+
+    def __OnTimeValueChanged(self, event):
+        # Strip out anything the user typed/pasted that isn't a digit, keeping the cursor in place.
+        value = self.time_value_ctrl.GetValue()
+        digits_only = ''.join(c for c in value if c.isdigit())
+        if digits_only != value:
+            insertion_point = self.time_value_ctrl.GetInsertionPoint()
+            removed_before = sum(1 for c in value[:insertion_point] if not c.isdigit())
+            self.time_value_ctrl.ChangeValue(digits_only)
+            self.time_value_ctrl.SetInsertionPoint(insertion_point - removed_before)
+
+        self.__UpdateGoToTimeButtons()
+
+    def __UpdateGoToTimeButtons(self):
+        text = self.time_value_ctrl.GetValue().strip()
+        self.__UpdateGoToButton(self.go_to_tick_button, 'tick', text, self.__GetTickRange())
+        self.__UpdateGoToButton(self.go_to_cycle_button, 'cycle', text, self.__GetCycleRange())
+
+    def __UpdateGoToButton(self, button, unit, text, value_range):
+        if value_range is None:
+            button.Enable(False)
+            button.SetForegroundColour(wx.RED)
+            button.SetToolTip('Select a clock to go to a cycle.')
             return
 
-        tick = min(max(tick, int(widget_renderer.start_tick)), int(widget_renderer.end_tick))
-        widget_renderer.GoToTick(tick)
+        min_value, max_value = value_range
+        valid = text.isdigit() and min_value <= int(text) <= max_value
+        button.Enable(valid)
+        button.SetForegroundColour(wx.NullColour if valid else wx.RED)
+        if valid:
+            button.UnsetToolTip()
+        else:
+            button.SetToolTip('Enter a {} between {} and {}.'.format(unit, min_value, max_value))
+
+    def __OnGoToTick(self, event):
+        if not self.go_to_tick_button.IsEnabled():
+            return
+
+        value = int(self.time_value_ctrl.GetValue().strip())
+        self.frame.widget_renderer.GoToTick(value)
+
+    def __OnGoToCycle(self, event):
+        if not self.go_to_cycle_button.IsEnabled():
+            return
+
+        period = int(self.clock_periods[self.clock_combobox.GetValue()])
+        value = int(self.time_value_ctrl.GetValue().strip())
+        self.frame.widget_renderer.GoToTick(value * period)
 
     @property
     def frame(self):

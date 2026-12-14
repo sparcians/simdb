@@ -16,10 +16,13 @@ viewer answers *"now that it's captured, how do I look at it?"*
 python3 argos.py --database path/to/collected.db
 python3 argos.py --database path/to/collected.db --layout-file layout.alf
 python3 argos.py --database path/to/collected.db --read-only
+python3 argos.py
 ```
 
-- `--database` (required): the Argos-collected database to open.
-- `--layout-file` (optional): an Argos Layout File (`*.alf`) describing a saved
+- `--database` (optional): the Argos-collected database to open. With no
+  arguments Argos starts with a blank window; use **File > Open Database...**,
+  **File > Close Database**, or **File > Recents** to switch databases.
+- `--layout-file` (optional, requires `--database`): an Argos Layout File (`*.alf`) describing a saved
   layout. If supplied, this view is always used and the database's last-known
   view is ignored.
 - `--read-only` (optional): open in read-only mode where save dialogs and layout
