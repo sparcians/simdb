@@ -370,10 +370,14 @@ class ViewSettings:
         view_file = self.view_file
         dirty = self._dirty and not self._read_only
 
-        if view_file is None:
-            view_file = 'unnamed'
+        db_path = self._frame.db_path if self._frame else None
 
-        title = 'Argos Viewer: %s' % os.path.basename(view_file)
+        title = 'Argos Viewer'
+        if db_path:
+            title += ': %s' % os.path.basename(db_path)
+            if view_file:
+                title += ' (%s)' % os.path.basename(view_file)
+
         if dirty:
             title += '*'
 
