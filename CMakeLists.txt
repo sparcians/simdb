@@ -70,6 +70,23 @@ endmacro()
 add_subdirectory(test EXCLUDE_FROM_ALL)
 add_subdirectory(examples EXCLUDE_FROM_ALL)
 
+# Also run the Python-based Argos AI API tests (e.g. SchemaInspector) as part
+# of "make simdb_regress"/ctest, if a Python 3 interpreter is available. These
+# tests compile and run their own small C++ fixture programs on demand (see
+# python/argos/ai/tests/), so they do not need a CMake build target of their
+# own -- just a registered ctest entry.
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    # Re-run cmake if test files are added/removed so this glob stays current.
+    file(GLOB SIMDB_PYTHON_TESTS CONFIGURE_DEPENDS ${SIMDB_BASE}/python/argos/ai/tests/test_*.py)
+    foreach(python_test ${SIMDB_PYTHON_TESTS})
+        get_filename_component(python_test_name ${python_test} NAME_WE)
+        add_test(NAME ${python_test_name}_test COMMAND ${Python3_EXECUTABLE} ${python_test} -v)
+    endforeach()
+else()
+    message(STATUS "Python3 interpreter not found; skipping python/argos/ai/tests")
+endif()
+
 include(CMakePackageConfigHelpers)
 
 configure_package_config_file(

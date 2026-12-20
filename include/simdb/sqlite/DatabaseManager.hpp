@@ -8,8 +8,12 @@
 #include "simdb/sqlite/PreparedINSERT.hpp"
 #include "simdb/sqlite/Query.hpp"
 #include "simdb/sqlite/Table.hpp"
+#include <algorithm>
 #include <filesystem>
+#include <iostream>
 #include <set>
+#include <sstream>
+#include <unordered_map>
 
 namespace simdb {
 
@@ -111,6 +115,27 @@ public:
             schema_columns.createIndexOn("TableName");
 
             appendSchema(schema);
+        }
+
+        if (!schema_.hasTable("internal$Pragmas"))
+        {
+            using dt = SqlDataType;
+            Schema schema;
+
+            auto& schema_pragmas = schema.addTable("internal$Pragmas");
+            schema_pragmas.addColumn("Name", dt::string_t);
+            schema_pragmas.addColumn("Value", dt::string_t);
+
+            appendSchema(schema);
+            serializePragmas_(pragmas);
+        } else
+        {
+            // This is an existing database that already has a recorded set of pragmas
+            // (from when it was first created). Any pragmas given to us now still get
+            // applied to this connection (see openDatabaseFile_() above), but they are
+            // not written back into "internal$Pragmas" -- so warn if they disagree with
+            // what was recorded originally.
+            warnIfPragmasMismatch_(pragmas);
         }
     }
 
@@ -439,6 +464,105 @@ private:
         }
 
         return false;
+    }
+
+    /// \brief  Persist the pragmas given to this DatabaseManager's constructor so that
+    ///         later readers (e.g. a Python schema inspector re-opening the file) can
+    ///         recover what was requested at creation time. This is necessary because
+    ///         most pragmas (e.g. "synchronous") are per-connection settings that
+    ///         SQLite itself does not persist anywhere in the database file.
+    ///
+    /// \note   Only called once, when the internal tables are first created. Pragmas
+    ///         are not re-serialized on subsequent opens of an existing database file.
+    void serializePragmas_(const PragmaPairs& pragmas)
+    {
+        if (pragmas.empty())
+        {
+            return;
+        }
+
+        safeTransaction([&]() {
+            auto pragmas_inserter = prepareINSERT_(SQL_TABLE("internal$Pragmas"), SQL_COLUMNS("Name", "Value"));
+            for (const auto& [name, val] : pragmas)
+            {
+                pragmas_inserter->createRecordWithColValues(name, val);
+            }
+        });
+    }
+
+    /// Read back the pragma name/value pairs recorded in "internal$Pragmas" (i.e.
+    /// whatever was given to this database's very first DatabaseManager constructor
+    /// call). Returns an empty list if this database predates the "internal$Pragmas"
+    /// table, or if no pragmas were given at creation time.
+    PragmaPairs getStoredPragmas_()
+    {
+        PragmaPairs stored;
+        if (!schema_.hasTable("internal$Pragmas"))
+        {
+            return stored;
+        }
+
+        auto query = createQuery("internal$Pragmas");
+
+        std::string name, value;
+        query->select("Name", name);
+        query->select("Value", value);
+
+        auto results = query->getResultSet();
+        while (results.getNextRecord())
+        {
+            stored.emplace_back(name, value);
+        }
+
+        return stored;
+    }
+
+    /// \brief  Warn (via stderr) if any of the given pragmas disagree with the ones
+    ///         recorded in "internal$Pragmas" when this database file was first
+    ///         created.
+    ///
+    /// \note   The given pragmas are always applied to the current connection
+    ///         regardless (see openDatabaseFile_()). This warning only concerns the
+    ///         persisted record: reopening an existing database never rewrites
+    ///         "internal$Pragmas", so a mismatch here means the requested pragmas
+    ///         will not be reflected the next time this file's history is inspected.
+    void warnIfPragmasMismatch_(const PragmaPairs& requested_pragmas)
+    {
+        if (requested_pragmas.empty())
+        {
+            return;
+        }
+
+        auto toLower = [](std::string str) {
+            std::transform(str.begin(), str.end(), str.begin(), [](unsigned char ch) { return std::tolower(ch); });
+            return str;
+        };
+
+        std::unordered_map<std::string, std::string> stored_by_name;
+        for (const auto& [name, val] : getStoredPragmas_())
+        {
+            stored_by_name[toLower(name)] = val;
+        }
+
+        std::ostringstream mismatches;
+        for (const auto& [name, val] : requested_pragmas)
+        {
+            auto it = stored_by_name.find(toLower(name));
+            const bool matches = it != stored_by_name.end() && toLower(it->second) == toLower(val);
+            if (!matches)
+            {
+                mismatches << "\n  " << name << ": requested='" << val << "', recorded='"
+                           << (it == stored_by_name.end() ? "<none>" : it->second) << "'";
+            }
+        }
+
+        if (!mismatches.str().empty())
+        {
+            std::cerr << "[simdb] Warning: DatabaseManager opened existing database '" << db_file_
+                       << "' with pragma(s) that differ from those recorded at creation. These pragmas are "
+                       << "applied to this connection, but will NOT update the persisted record in "
+                       << "\"internal$Pragmas\":" << mismatches.str() << std::endl;
+        }
     }
 
     /// Serialize everything we know about the schema to the database.

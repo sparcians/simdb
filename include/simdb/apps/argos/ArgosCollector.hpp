@@ -113,8 +113,6 @@ public:
 
     void setHeartbeat(size_t heartbeat)
     {
-        simdb_assert(heartbeat != 0, "Cannot use 0 for Argos collector heartbeat");
-
         if (heartbeat > 1)
         {
             // TODO cnyce: Fix byte alignment issue surfaced on Mac. While Linux doesn't complain,
