@@ -559,9 +559,9 @@ private:
         if (!mismatches.str().empty())
         {
             std::cerr << "[simdb] Warning: DatabaseManager opened existing database '" << db_file_
-                       << "' with pragma(s) that differ from those recorded at creation. These pragmas are "
-                       << "applied to this connection, but will NOT update the persisted record in "
-                       << "\"internal$Pragmas\":" << mismatches.str() << std::endl;
+                      << "' with pragma(s) that differ from those recorded at creation. These pragmas are "
+                      << "applied to this connection, but will NOT update the persisted record in "
+                      << "\"internal$Pragmas\":" << mismatches.str() << std::endl;
         }
     }
 

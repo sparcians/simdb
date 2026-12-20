@@ -61,8 +61,8 @@ int main(int argc, char** argv)
     auto exp3 = db_mgr.INSERT(SQL_TABLE("Experiments"), SQL_COLUMNS("Name", "Seed", "Temperature", "Notes"),
                               SQL_VALUES("gamma", (uint64_t)333, 35.9, "quiet"));
 
-    auto meas_inserter = db_mgr.prepareINSERT(
-        SQL_TABLE("Measurements"), SQL_COLUMNS("ExperimentId", "MetricName", "MetricValue", "RawBytes"));
+    auto meas_inserter = db_mgr.prepareINSERT(SQL_TABLE("Measurements"),
+                                              SQL_COLUMNS("ExperimentId", "MetricName", "MetricValue", "RawBytes"));
 
     const int32_t exp_ids[3] = {exp1->getId(), exp2->getId(), exp3->getId()};
     const char* metric_names[2] = {"latency", "throughput"};
@@ -110,8 +110,8 @@ int main(int argc, char** argv)
             const std::string event_id = std::to_string(exp_id);
             const std::string sub_id_str = std::to_string(next_sub_id++);
             const std::string exp_id_str = std::to_string(exp_id);
-            db_mgr.EXECUTE("INSERT INTO RawEvents (EventId, SubId, ExperimentId, Payload) VALUES (" + event_id + ", "
-                          + sub_id_str + ", " + exp_id_str + ", '" + payload + "')");
+            db_mgr.EXECUTE("INSERT INTO RawEvents (EventId, SubId, ExperimentId, Payload) VALUES (" + event_id + ", " +
+                           sub_id_str + ", " + exp_id_str + ", '" + payload + "')");
         }
     }
 
