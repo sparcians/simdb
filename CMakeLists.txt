@@ -15,7 +15,7 @@ message(STATUS "Using zlib ${ZLIB_VERSION_STRING}")
 
 find_package(Threads REQUIRED)
 
-find_package(Boost REQUIRED)
+find_package(Boost REQUIRED CONFIG)
 message(STATUS "Using Boost ${Boost_VERSION}")
 
 set(SIMDB_BASE ${CMAKE_CURRENT_SOURCE_DIR})
